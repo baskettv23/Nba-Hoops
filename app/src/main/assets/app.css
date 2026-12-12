@@ -139,3 +139,4 @@ button.pri,.btn.pri{background:var(--navy);color:#fff;border-color:var(--navy)}
   html,body{font-size:17px}
   table.st{font-size:15px}
 }
+.brand .logo{width:34px;height:34px;border-radius:8px;box-shadow:0 0 12px rgba(242,113,28,.55)}
