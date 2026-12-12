@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NBA Hoops</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/" tabindex="0">
+    <span class="ball"></span><span class="brand-txt">NBA <b>HOOPS</b></span>
+  </a>
+  <div class="search">
+    <input id="q" type="search" placeholder="Buscar jugador…" autocomplete="off" enterkeyhint="search">
+    <div id="suggest" class="suggest" hidden></div>
+  </div>
+</header>
+<nav class="tabs" id="nav">
+  <a href="#/" data-r="home">Inicio</a>
+  <a href="#/stats" data-r="stats">Estadísticas</a>
+  <a href="#/equipos" data-r="equipos">Equipos</a>
+  <a href="#/posiciones" data-r="posiciones">Posiciones</a>
+  <a href="#/favoritos" data-r="favoritos">Favoritos</a>
+</nav>
+<main id="app"></main>
+<footer class="foot">Datos: ESPN · Estilo inspirado en Basketball‑Reference · NBA Hoops <span id="ver"></span></footer>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+<resources>
+    <style name="HoopsTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/hoops_bg</item>
+        <item name="android:statusBarColor">@color/hoops_navy</item>
+        <item name="android:navigationBarColor">@color/hoops_navy</item>
+        <item name="android:colorAccent">@color/hoops_orange</item>
+    </style>
+    <color name="hoops_bg">#F6F3EC</color>
+    <color name="hoops_navy">#14213D</color>
+    <color name="hoops_orange">#F2711C</color>
+</resources>
