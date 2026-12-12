@@ -1950,7 +1950,7 @@ function grade(l, r) {
 async function viewBets(q) {
   const tab = q.tab || 'lineas';
   $app.innerHTML = '<h1>🎲 Apuestas</h1><div class="wallet"><div><small>Tu saldo (práctica)</small><b>' + bank().toFixed(0) + ' 🪙</b></div><button id="wre">Reiniciar a 1,000</button></div>' +
-    '<div class="ctrls"><div class="seg" id="btabs">' + [['lineas', 'Líneas y apostar'], ['mis', 'Mis apuestas'], ['calc', 'Calculadora de parlay']].map(x => '<button data-t="' + x[0] + '"' + (x[0] === tab ? ' class="on"' : '') + '>' + x[1] + '</button>').join('') + '</div></div><div id="bbody"></div>' +
+    '<div class="ctrls"><div class="seg" id="btabs">' + [['lineas', 'Líneas y apostar'], ['picks', '💡 Recomendaciones'], ['mis', 'Mis apuestas'], ['calc', 'Calculadora de parlay']].map(x => '<button data-t="' + x[0] + '"' + (x[0] === tab ? ' class="on"' : '') + '>' + x[1] + '</button>').join('') + '</div></div><div id="bbody"></div>' +
     '<p class="note">Las apuestas de práctica usan monedas virtuales: no se gana ni se pierde dinero real. Si apuestas de verdad, hazlo solo en casas con licencia y con responsabilidad. ¿Problemas con el juego? Llama al 1-800-GAMBLER.</p>';
   document.querySelectorAll('#btabs button').forEach(b => b.onclick = () => { location.hash = '#/apuestas?tab=' + b.dataset.t; });
   document.getElementById('wre').onclick = () => { if (confirm('¿Reiniciar tu saldo a 1,000 monedas? Tus apuestas pendientes se mantienen.')) { setBank(1000); store.set('resets', store.get('resets', 0) + 1); viewBets(q); } };
@@ -1958,6 +1958,7 @@ async function viewBets(q) {
   settleBets(false).then(n => { if (n && stillOn('apuestas')) { const w = document.querySelector('.wallet b'); if (w) w.textContent = bank().toFixed(0) + ' 🪙'; if (tab === 'mis' && document.getElementById('bbody')) myBets(document.getElementById('bbody')); } });
   if (tab === 'mis') return myBets(body);
   if (tab === 'calc') return parlayCalc(body);
+  if (tab === 'picks') return betPicks(body);
   // Líneas
   const d = q.d && q.d.length === 8 ? new Date(+q.d.slice(0, 4), +q.d.slice(4, 6) - 1, +q.d.slice(6, 8)) : new Date();
   const key = ymd(d); const prev = new Date(d); prev.setDate(d.getDate() - 1); const next = new Date(d); next.setDate(d.getDate() + 1);
@@ -2024,6 +2025,114 @@ function parlayCalc(body) {
     const cst = document.getElementById('cst'); cst.onchange = () => { store.set('calcStake', Math.max(1, +cst.value || 1)); draw(); };
   };
   draw();
+}
+
+
+/* ================= RECOMENDACIONES Y PICKS DE EXPERTOS ================= */
+function normCdf(x) { const t = 1 / (1 + 0.2316419 * Math.abs(x)); const d = 0.3989423 * Math.exp(-x * x / 2); const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; }
+function normInv(p) { p = Math.min(0.999, Math.max(0.001, p)); let lo = -5, hi = 5; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; normCdf(m) < p ? lo = m : hi = m; } return (lo + hi) / 2; }
+const SD_MARGIN = 12.5, SD_TOTAL = 18;
+
+const EXPERT_SITES = () => {
+  const d = new Date(); const mon = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'][d.getMonth()];
+  return [
+    { n: 'Covers — Mejores parlays NBA de hoy', d: 'Parlays de 3 selecciones de sus analistas para la jornada de hoy (spreads, totales y props).', u: 'https://www.covers.com/nba/top-parlays-combos-' + mon + '-' + d.getDate() + '-' + d.getFullYear() },
+    { n: 'BettingPros — NBA Parlay Wizard', d: 'Arma parlays con selecciones de expertos y filtros por tendencia de los últimos juegos.', u: 'https://www.bettingpros.com/nba/same-game-parlay/' },
+    { n: 'Action Network — Picks NBA', d: 'Picks diarios, parlays y modelos de proyección de sus expertos.', u: 'https://www.actionnetwork.com/nba' },
+    { n: 'DraftKings Network — Parlays NBA del día', d: 'Parlays destacados del día: moneyline, props de jugadores y longshots.', u: 'https://dknetwork.draftkings.com/' },
+    { n: 'CBS Sports / SportsLine — Picks NBA', d: 'Parlays del modelo de SportsLine, que simula cada juego 10,000 veces.', u: 'https://www.cbssports.com/nba/' }
+  ];
+};
+
+async function gameAnalysis(ev, teamsById) {
+  const comp = (ev.competitions || [])[0] || {};
+  const H = (comp.competitors || []).find(c => c.homeAway === 'home') || {}, A = (comp.competitors || []).find(c => c.homeAway === 'away') || {};
+  const th = H.team || {}, ta = A.team || {};
+  const [o, sum] = await Promise.all([oddsFor(ev.id).catch(() => null), getJSON(SITE + '/summary?event=' + ev.id, 10 * 60e3).catch(() => ({}))]);
+  const pr = sum.predictor || {};
+  const bpiH = num((pr.homeTeam || {}).gameProjection) / 100;
+  const TH = teamsById[th.id], TA = teamsById[ta.id];
+  const game = (ta.abbreviation || '') + ' @ ' + (th.abbreviation || '');
+  const out = { ev, th, ta, o, bpiH, game, picks: [] };
+  if (!o) return out;
+  // Margen proyectado (local): promedio del modelo BPI y de los ratings netos
+  const margins = [];
+  if (isFinite(bpiH) && bpiH > 0) margins.push(SD_MARGIN * normInv(bpiH));
+  if (TH && TA && isFinite(TH.NET) && isFinite(TA.NET)) { const pace = (TH.POSS + TA.POSS) / 2; margins.push((TH.NET - TA.NET) * pace / 100 + 2.2); }
+  out.margin = margins.length ? margins.reduce((a, b) => a + b, 0) / margins.length : NaN;
+  if (TH && TA && isFinite(TH.ORTG) && isFinite(TA.DRTG)) { const pace = (TH.POSS + TA.POSS) / 2; out.total = pace * (TH.ORTG + TA.DRTG + TA.ORTG + TH.DRTG) / 200; }
+  const pWinH = isFinite(bpiH) && bpiH > 0 ? bpiH : (isFinite(out.margin) ? normCdf(out.margin / SD_MARGIN) : NaN);
+  const add = (market, side, team, line, odds, prob, why, opp) => {
+    if (!isFinite(prob) || !isFinite(+odds)) return;
+    const dec = amToDec(odds);
+    // mezcla 50/50 con la probabilidad del mercado (sin comisión) para no exagerar el valor
+    const im = 1 / dec, io = 1 / amToDec(isFinite(+opp) ? opp : -110);
+    prob = 0.5 * prob + 0.5 * (im / (im + io));
+    const ev2 = prob * dec - 1;
+    out.picks.push({ s: { eid: ev.id, date: ymd(new Date(ev.date)), market, side, team, line, odds: +odds, game }, prob, ev: ev2, why });
+  };
+  // Moneyline
+  if (isFinite(pWinH)) {
+    add('ml', 'home', th.abbreviation, null, o.mlH, pWinH, 'El modelo le da ' + (pWinH * 100).toFixed(0) + '% de ganar', o.mlA);
+    add('ml', 'away', ta.abbreviation, null, o.mlA, 1 - pWinH, 'El modelo le da ' + ((1 - pWinH) * 100).toFixed(0) + '% de ganar', o.mlH);
+  }
+  // Spread
+  if (isFinite(out.margin) && isFinite(o.spH)) {
+    const pH = normCdf((out.margin + o.spH) / SD_MARGIN);
+    add('sp', 'home', th.abbreviation, o.spH, o.spHo, pH, 'Margen proyectado ' + th.abbreviation + ' ' + (out.margin >= 0 ? '+' : '') + out.margin.toFixed(1) + ' vs línea ' + lineTxt(-o.spH), o.spAo);
+    add('sp', 'away', ta.abbreviation, o.spA, o.spAo, 1 - pH, 'Margen proyectado ' + ta.abbreviation + ' ' + (-out.margin >= 0 ? '+' : '') + (-out.margin).toFixed(1) + ' vs línea ' + lineTxt(-o.spA), o.spHo);
+  }
+  // Total
+  if (isFinite(out.total) && isFinite(o.tot)) {
+    const pO = 1 - normCdf((o.tot - out.total) / SD_TOTAL);
+    add('tot', 'over', '', o.tot, o.ov, pO, 'Total proyectado ' + out.total.toFixed(1) + ' vs línea ' + o.tot, o.un);
+    add('tot', 'under', '', o.tot, o.un, 1 - pO, 'Total proyectado ' + out.total.toFixed(1) + ' vs línea ' + o.tot, o.ov);
+  }
+  out.picks.sort((a, b) => b.ev - a.ev);
+  return out;
+}
+
+async function betPicks(body) {
+  body.innerHTML = '<div class="loading"><div class="spin"></div>Analizando los juegos con el modelo…</div>';
+  try {
+    let day = new Date(), sb = await getJSON(SITE + '/scoreboard?dates=' + ymd(day), 60e3);
+    let evs = (sb.events || []).filter(e => ((e.status || {}).type || {}).state === 'pre');
+    if (!evs.length) { day.setDate(day.getDate() + 1); sb = await getJSON(SITE + '/scoreboard?dates=' + ymd(day), 60e3); evs = (sb.events || []).filter(e => ((e.status || {}).type || {}).state === 'pre'); }
+    const teams = await teamStatsAll().catch(() => []);
+    const byId = {}; teams.forEach(t => byId[t.id] = t);
+    const res = await Promise.all(evs.map(e => gameAnalysis(e, byId).catch(() => null)));
+    if (!document.getElementById('bbody')) return;
+    const games = res.filter(g => g && g.o);
+    const all = games.flatMap(g => g.picks.slice(0, 1)).filter(p => p.ev > 0.02 && p.prob >= 0.5).sort((a, b) => b.ev - a.ev);
+    const parlay = []; const seen = new Set();
+    for (const p of all) { if (!seen.has(p.s.eid)) { parlay.push(p); seen.add(p.s.eid); } if (parlay.length === 3) break; }
+    const stars = e => e > 0.08 ? '★★★' : e > 0.04 ? '★★' : '★';
+    const pickRow = p => '<div class="sl"><div><b>' + esc(legTxt(p.s)) + '</b><small>' + esc(p.s.game) + ' · ' + esc(p.why) + '</small></div><span class="od">' + amTxt(p.s.odds) + '</span><span class="tag win" title="Valor esperado">' + stars(p.ev) + '</span></div>';
+    let html = '<p class="sub">Juegos del ' + esc(day.toLocaleDateString('es-PR', { weekday: 'long', day: 'numeric', month: 'short' })) + '</p>';
+    if (!games.length) html += '<div class="empty">Todavía no hay líneas publicadas para los próximos juegos. Vuelve más tarde.</div>';
+    else {
+      const dec = parlay.reduce((p, x) => p * amToDec(x.s.odds), 1), prob = parlay.reduce((p, x) => p * x.prob, 1);
+      html += parlay.length >= 2 ? '<div class="card sug"><h3>🎯 Parlay sugerido por NBA Hoops <span class="od">' + decToAm(dec) + '</span></h3>' + parlay.map(pickRow).join('') +
+        '<div class="sum"><span>Prob. estimada: <b>' + (prob * 100).toFixed(1) + '%</b></span><span>Valor esperado: <b>' + ((prob * dec - 1) * 100 >= 0 ? '+' : '') + ((prob * dec - 1) * 100).toFixed(1) + '%</b></span></div>' +
+        '<div class="ctrls" style="margin:10px 0 0"><button class="pri" id="sugadd" style="flex:1">Agregar al boleto</button></div></div>'
+        : '<div class="empty">Hoy el modelo no ve suficiente valor para armar un parlay. Mira abajo el análisis de cada juego.</div>';
+      html += '<h2>Mejores selecciones individuales</h2>' + (all.length ? '<div class="card">' + all.slice(0, 8).map(pickRow).join('') + '</div>' : '<div class="empty">Sin selecciones con valor claro.</div>');
+      html += '<h2>Análisis por juego</h2><div class="grid games">' + games.map(g => {
+        const best = g.picks[0];
+        return '<div class="game"><div class="gs"><span>' + esc(g.game) + ' · ' + esc(fmtTime(g.ev.date)) + '</span><span>' + esc(g.o.prov) + '</span></div>' +
+          '<div class="an"><span>Prob. de ganar (modelo)</span><b>' + (isFinite(g.bpiH) ? esc(g.ta.abbreviation) + ' ' + ((1 - g.bpiH) * 100).toFixed(0) + '% · ' + esc(g.th.abbreviation) + ' ' + (g.bpiH * 100).toFixed(0) + '%' : '—') + '</b></div>' +
+          '<div class="an"><span>Margen proyectado</span><b>' + (isFinite(g.margin) ? esc(g.margin >= 0 ? g.th.abbreviation : g.ta.abbreviation) + ' por ' + Math.abs(g.margin).toFixed(1) : '—') + '</b></div>' +
+          '<div class="an"><span>Línea</span><b>' + esc(g.o.details || '') + '</b></div>' +
+          '<div class="an"><span>Total proyectado / línea</span><b>' + (isFinite(g.total) ? g.total.toFixed(1) : '—') + ' / ' + (isFinite(g.o.tot) ? g.o.tot : '—') + '</b></div>' +
+          (best && best.ev > 0 ? '<div class="ld">👉 Mejor valor: <b>' + esc(legTxt(best.s)) + '</b> ' + amTxt(best.s.odds) + ' (' + (best.prob * 100).toFixed(0) + '% estimado)</div>' : '<div class="ld">Sin valor claro en este juego.</div>') + '</div>';
+      }).join('') + '</div>';
+    }
+    html += '<h2>Picks de expertos <small>se abren en el navegador</small></h2><div class="news">' + EXPERT_SITES().map(x => '<a class="nw" href="' + esc(x.u) + '" target="_blank" rel="noopener"><div><small>' + esc(new URL(x.u).hostname.replace('www.', '')) + '</small><h3>' + esc(x.n) + '</h3><p>' + esc(x.d) + '</p></div></a>').join('') + '</div>' +
+      '<p class="note"><b>Cómo funciona:</b> NBA Hoops combina la probabilidad del modelo BPI de ESPN con los ratings ofensivos y defensivos de cada equipo para proyectar el margen y el total, y mezcla esa probabilidad 50/50 con la de la casa para no exagerar. Luego busca dónde la línea paga más de lo que debería. ★ = valor esperado positivo (★★★ el más alto). Es un modelo estadístico, no una garantía: ningún pick es seguro.</p>';
+    body.innerHTML = html;
+    const b = document.getElementById('sugadd');
+    if (b) b.onclick = () => { parlay.forEach(p => { slip = slip.filter(x => !(x.eid === p.s.eid && x.market === p.s.market)); slip.push(p.s); }); store.set('slipMode', 'parlay'); saveSlip(); location.hash = '#/apuestas'; toast('🎟️ Parlay sugerido agregado al boleto'); };
+  } catch (e) { body.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
 
 /* ---------- ACTUALIZACIÓN ---------- */

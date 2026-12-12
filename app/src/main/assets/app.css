@@ -312,3 +312,9 @@ html[data-theme=dark] .tag.win{background:#173D25;color:#8FE3A8}
 .toast{position:fixed;left:50%;bottom:90px;transform:translate(-50%,20px);background:#14213D;color:#fff;padding:10px 16px;border-radius:10px;z-index:60;opacity:0;transition:all .3s;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 body:has(.slip) main{padding-bottom:120px}
+
+.sug{border:2px solid var(--orange);background:linear-gradient(135deg,var(--orange-soft),var(--card) 60%)}
+.sug h3{margin:0 0 6px;display:flex;justify-content:space-between;align-items:center}
+.sug h3 .od{font-family:var(--mono);color:var(--orange);font-size:22px}
+.an{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:3px 0}
+.an span{color:var(--muted)}
