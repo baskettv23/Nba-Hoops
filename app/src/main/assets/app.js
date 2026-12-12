@@ -567,6 +567,68 @@ async function viewSearch(q) {
   document.addEventListener('click', e => { if (!e.target.closest('.search')) hide(); });
 })();
 
+
+/* ---------- ACTUALIZACIÓN ---------- */
+const REPO_API = 'https://api.github.com/repos/baskettv23/Nba-Hoops/releases/latest';
+const Upd = (function () {
+  const btn = document.getElementById('upd'), modal = document.getElementById('updm'), box = document.getElementById('updc');
+  let info = null;
+  const native = () => window.HoopsNative && window.HoopsNative.versionCode;
+  const curCode = () => { try { return native() ? window.HoopsNative.versionCode() : 0; } catch (e) { return 0; } };
+  const curName = () => { try { return window.HoopsNative ? window.HoopsNative.version() : 'web'; } catch (e) { return '?'; } };
+  const open = html => { box.innerHTML = html; modal.hidden = false; const f = box.querySelector('button.pri') || box.querySelector('button'); if (f) f.focus(); };
+  const close = () => { modal.hidden = true; };
+  modal.addEventListener('click', e => { if (e.target === modal) close(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) close(); });
+
+  async function check(silent) {
+    btn.classList.add('busy');
+    try {
+      const r = await getJSON(REPO_API + (silent ? '' : '?t=' + Date.now()), 60 * 1000);
+      const tag = r.tag_name || '';
+      const code = parseInt((tag.match(/(\d+)\s*$/) || [])[1] || '0', 10);
+      const apk = (r.assets || []).find(a => /\.apk$/i.test(a.name));
+      info = { tag, code, url: apk && apk.browser_download_url, size: apk && apk.size, notes: r.body || '', name: r.name || tag };
+      const newer = code > curCode() && !!info.url;
+      btn.querySelector('.dot').hidden = !newer;
+      if (!silent) show(newer);
+      return newer;
+    } catch (e) {
+      if (!silent) open('<h3>No se pudo revisar</h3><p>' + esc(e.message) + '</p><div class="acts"><button id="uc">Cerrar</button><button class="pri" id="ur">Reintentar</button></div>'),
+        document.getElementById('uc').onclick = close, document.getElementById('ur').onclick = () => check(false);
+      return false;
+    } finally { btn.classList.remove('busy'); }
+  }
+  function show(newer) {
+    const vers = '<div class="vers"><div>Instalada<b>v' + esc(curName()) + '</b></div><div class="' + (newer ? 'new' : '') + '">Disponible<b>' + esc(info.tag || '—') + '</b></div></div>';
+    if (!newer) {
+      open('<h3>✅ Estás al día</h3><p>Tienes la versión más reciente de NBA Hoops.</p>' + vers + '<div class="acts"><button class="pri" id="uc">Listo</button></div>');
+      document.getElementById('uc').onclick = close; return;
+    }
+    const mb = info.size ? ' (' + (info.size / 1048576).toFixed(1) + ' MB)' : '';
+    open('<h3>🔥 ¡Nueva versión disponible!</h3>' + vers + (info.notes ? '<div class="notes">' + esc(info.notes) + '</div>' : '') +
+      '<div id="ust"></div><div class="acts"><button id="uc">Luego</button><button class="pri" id="ug">Descargar e instalar' + mb + '</button></div>');
+    document.getElementById('uc').onclick = close;
+    document.getElementById('ug').onclick = () => {
+      if (window.HoopsNative && window.HoopsNative.downloadUpdate) {
+        document.getElementById('ug').disabled = true;
+        window.HoopsNative.downloadUpdate(info.url);
+      } else window.open(info.url, '_blank');
+    };
+  }
+  window.__hoopsDl = function (state, pct) {
+    const st = document.getElementById('ust'); if (!st) return;
+    const g = document.getElementById('ug');
+    if (state === 'descargando') st.innerHTML = '<div class="bar"><i style="width:' + pct + '%"></i></div><small>Descargando… ' + pct + '%</small>';
+    else if (state === 'instalando') st.innerHTML = '<div class="bar"><i style="width:100%"></i></div><small>Descarga lista. Toca <b>Instalar</b> en la ventana de Android.</small>';
+    else if (state === 'permiso') { st.innerHTML = '<p class="note">Activa <b>“Permitir de esta fuente”</b> para NBA Hoops y regresa a la app: la descarga empieza sola.</p>'; if (g) g.disabled = false; }
+    else if (state.indexOf('error') === 0) { st.innerHTML = '<p class="err" style="padding:8px">' + esc(state.replace(/^error:?/, '') || 'Error') + '</p>'; if (g) { g.disabled = false; g.textContent = 'Reintentar'; } }
+  };
+  btn.onclick = () => check(false);
+  return { check };
+})();
+setTimeout(() => Upd.check(true), 2500);
+
 /* ---------- router ---------- */
 function parseHash() {
   const h = location.hash.replace(/^#\/?/, '');

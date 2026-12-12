@@ -2,6 +2,13 @@ package com.nbahoops.app;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.Context;
+import android.database.Cursor;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.Settings;
+import java.io.File;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -82,6 +89,84 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private long dlId = -1;
+    private String pendingInstallUrl = null;
+
+    private void dlState(String state, int pct) {
+        final String js = "window.__hoopsDl && window.__hoopsDl(" + JSONObject.quote(state) + "," + pct + ");";
+        if (web != null) web.evaluateJavascript(js, null);
+    }
+
+    private void startUpdate(String url) {
+        // Android 8+: permiso para instalar apps desconocidas
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            pendingInstallUrl = url;
+            dlState("permiso", 0);
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                try { startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS)); } catch (Exception ignored) {}
+            }
+            return;
+        }
+        try {
+            File f = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "NBA-Hoops-update.apk");
+            if (f.exists()) f.delete();
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
+            r.setTitle("NBA Hoops");
+            r.setDescription("Descargando actualización…");
+            r.setMimeType("application/vnd.android.package-archive");
+            r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE);
+            r.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "NBA-Hoops-update.apk");
+            dlId = dm.enqueue(r);
+            dlState("descargando", 0);
+            main.postDelayed(this::pollDownload, 500);
+        } catch (Exception e) {
+            dlState("error:" + e.getMessage(), 0);
+        }
+    }
+
+    private void pollDownload() {
+        if (dlId < 0) return;
+        DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        Cursor c = dm.query(new DownloadManager.Query().setFilterById(dlId));
+        if (c == null || !c.moveToFirst()) { if (c != null) c.close(); dlState("error:descarga cancelada", 0); dlId = -1; return; }
+        int status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+        long done = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+        long total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+        c.close();
+        if (status == DownloadManager.STATUS_SUCCESSFUL) {
+            dlState("instalando", 100);
+            Uri uri = dm.getUriForDownloadedFile(dlId);
+            dlId = -1;
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setDataAndType(uri, "application/vnd.android.package-archive");
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception e) {
+                dlState("error:" + e.getMessage(), 0);
+            }
+        } else if (status == DownloadManager.STATUS_FAILED) {
+            dlId = -1;
+            dlState("error:no se pudo descargar", 0);
+        } else {
+            dlState("descargando", total > 0 ? (int) (done * 100 / total) : 0);
+            main.postDelayed(this::pollDownload, 500);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pendingInstallUrl != null && (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) {
+            String u = pendingInstallUrl;
+            pendingInstallUrl = null;
+            startUpdate(u);
+        }
+    }
+
     private void deliver(final String id, final boolean ok, final String body) {
         final String js = "window.__hoopsResolve(" + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(body) + ");";
         main.post(() -> { if (web != null) web.evaluateJavascript(js, null); });
@@ -115,6 +200,19 @@ public class MainActivity extends Activity {
                     if (c != null) c.disconnect();
                 }
             });
+        }
+
+        @JavascriptInterface
+        public int versionCode() {
+            try {
+                android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+                return Build.VERSION.SDK_INT >= 28 ? (int) pi.getLongVersionCode() : pi.versionCode;
+            } catch (Exception e) { return 0; }
+        }
+
+        @JavascriptInterface
+        public void downloadUpdate(final String url) {
+            main.post(() -> startUpdate(url));
         }
 
         @JavascriptInterface

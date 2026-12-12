@@ -39,6 +39,6 @@ jobs:
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: NBA Hoops v1.0.${{ github.run_number }}
-          body: APK listo para instalar en celular y Google TV.
+          body: ${{ github.event.head_commit.message || 'APK listo para instalar en celular y Google TV.' }}
           files: NBA-Hoops.apk
           make_latest: true

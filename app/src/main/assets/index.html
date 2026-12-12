@@ -15,6 +15,7 @@
     <input id="q" type="search" placeholder="Buscar jugador…" autocomplete="off" enterkeyhint="search">
     <div id="suggest" class="suggest" hidden></div>
   </div>
+  <button id="upd" class="upd" title="Buscar actualización" aria-label="Buscar actualización"><span class="ic">⟳</span><span class="lb">Actualizar</span><i class="dot" hidden></i></button>
 </header>
 <nav class="tabs" id="nav">
   <a href="#/" data-r="home">Inicio</a>
@@ -24,6 +25,7 @@
   <a href="#/favoritos" data-r="favoritos">Favoritos</a>
 </nav>
 <main id="app"></main>
+<div id="updm" class="modal" hidden><div class="mbox" role="dialog" aria-modal="true"><div id="updc"></div></div></div>
 <footer class="foot">Datos: ESPN · Estilo inspirado en Basketball‑Reference · NBA Hoops <span id="ver"></span></footer>
 <script src="app.js"></script>
 </body>
