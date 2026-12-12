@@ -1727,16 +1727,25 @@ async function playerOfficialHTML(name) {
 
 /* ================= EN VIVO: listas M3U del usuario ================= */
 const NBA_TEAMS_RE = 'Hawks|Celtics|Nets|Hornets|Bulls|Cavaliers|Cavs|Mavericks|Mavs|Nuggets|Pistons|Warriors|Rockets|Pacers|Clippers|Lakers|Grizzlies|Heat|Bucks|Timberwolves|Wolves|Pelicans|Knicks|Thunder|Magic|76ers|Sixers|Suns|Trail Blazers|Blazers|Kings|Spurs|Raptors|Jazz|Wizards';
-const RE_NBA = '\\bNBA\\b|League ?Pass|NBA ?TV|' + NBA_TEAMS_RE;
-const RE_SPORTS = RE_NBA + '|sport|deport|espn|\\bTNT\\b|\\bTBS\\b|\\bABC\\b|fox ?sports|\\bFS1\\b|bein|dazn|tudn|nbc ?sports|cbs ?sports|bally|fanduel sports|\\bMSG\\b|\\bYES\\b|altitude|root sports|spectrum sports|monumental|space city|marquee|\\bNESN\\b|\\bSNY\\b|sportsnet|\\bTSN\\b|\\bGOL\\b|win sports|claro sports|movistar|truTV|prime video|peacock|\\bNBA\\b';
-const reNBA = new RegExp(RE_NBA, 'i');
+const RE_NBA_STRICT = '\\bNBA\\b|League ?Pass|NBA ?TV';
+const RE_SPORTS_CORE = 'sport|deport|\\bESPN|fox ?sports|\\bFS[12]\\b|bein|dazn|tudn|nbc ?sports|cbs ?sports|bally|fanduel ?sports|\\bMSG\\b|YES ?Network|altitude|root ?sports|spectrum ?sports|monumental|space ?city|marquee|\\bNESN\\b|\\bSNY\\b|sportsnet|\\bTSN\\d?\\b|gol ?tv|win ?sports|claro ?sports|movistar ?(deportes|laliga|liga|sport|golf|f1)|tnt ?sports|\\bTyC\\b|fanatiz|\\bNFL\\b|\\bMLB\\b|\\bNHL\\b|\\bWNBA\\b|\\bUFC\\b|\\bWWE\\b|boxing|boxeo|\\bgolf\\b|tennis|\\bF1\\b|formula ?1|nba|basket|b[aá]squet|baloncesto|futbol|f[uú]tbol|soccer|liga|premier league|champions|laliga|serie a|bundesliga';
+const RE_SPORTS = RE_NBA_STRICT + '|' + RE_SPORTS_CORE + '|' + NBA_TEAMS_RE;
+// grupos que son películas, series, VOD, novelas, infantiles, adultos…
+const RE_EXCLUDE_GROUP = 'vod|movie|pel[ií]cul|\\bcine|cinema|film|series|\\bserie|novela|telenovela|kids|infantil|niños|ni[nñ]os|cartoon|anime|adult|xxx|\\+18|18\\+|documental|documentar|music|m[uú]sica|religi|24/7|radio';
+const reStrict = new RegExp(RE_NBA_STRICT, 'i'), reCore = new RegExp(RE_SPORTS_CORE, 'i'), reTeam = new RegExp('\\b(' + NBA_TEAMS_RE + ')\\b', 'i'), reExG = new RegExp(RE_EXCLUDE_GROUP, 'i');
+const reVodName = /\bS\d{1,2}\s?E\d{1,3}\b|\(\d{4}\)\s*$/i, reVodUrl = /\/(movie|movies|series|vod)\/|\.(mp4|mkv|avi|mov)(\?|$)/i;
+function isVod(c) { return reExG.test(c.g || '') || reVodName.test(c.n || '') || reVodUrl.test(c.u || ''); }
+// Nombre de equipo solo cuenta si el grupo es de deportes o el canal es un partido (vs / @)
+function teamCtx(c) { return reTeam.test(c.n) && (reCore.test(c.g || '') || reStrict.test(c.g || '') || /\bvs\.?\b|\s@\s/i.test(c.n)); }
+function isSportsCh(c) { if (isVod(c)) return false; const t = c.n + ' | ' + (c.g || ''); return reStrict.test(t) || reCore.test(t) || teamCtx(c); }
+function isNBACh(c) { if (isVod(c)) return false; return reStrict.test(c.n + ' | ' + (c.g || '')) || teamCtx(c); }
 function m3uLists() { return store.get('m3u', []); }
 function liveFavs() { return store.get('liveFavs', []); }
 function getM3U(url, ua) {
   if (window.HoopsNative && window.HoopsNative.fetchM3U) {
     return new Promise((resolve, reject) => {
       const id = 'm' + (++reqId); pending[id] = { resolve, reject };
-      window.HoopsNative.fetchM3U(id, url, RE_SPORTS, ua || '');
+      window.HoopsNative.fetchM3U(id, url, RE_SPORTS, ua || '', RE_EXCLUDE_GROUP);
       setTimeout(() => { if (pending[id]) { delete pending[id]; reject(new Error('La lista tardó demasiado')); } }, 120000);
     });
   }
@@ -1746,7 +1755,7 @@ function getM3U(url, ua) {
     t.split(/\r?\n/).forEach(l => { l = l.trim(); if (l.startsWith('#EXTINF')) { inf = l; return; } if (!l || l[0] === '#' || !inf) return; total++;
       const c = inf.lastIndexOf(','); const n = c >= 0 ? inf.slice(c + 1).trim() : ''; const g = (inf.match(/group-title="([^"]*)"/i) || [])[1] || ''; const lg = (inf.match(/tvg-logo="([^"]*)"/i) || [])[1] || '';
       if (re.test(n + ' | ' + g)) items.push({ n, g, l: lg, u: l }); inf = null; });
-    return { total, items };
+    return { total, items: items.filter(isSportsCh) };
   });
 }
 function playChannel(ch) {
@@ -1765,19 +1774,20 @@ async function viewLive(q) {
   if (tab === 'listas') return liveListsUI(body);
   if (!lists.length) { body.innerHTML = '<div class="empty">Todavía no tienes listas. Ve a <a href="#/envivo?tab=listas">⚙ Mis listas</a> y agrega el enlace de tu lista M3U.</div>'; return; }
   let chans = [];
-  if (tab === 'fav') chans = liveFavs();
-  else if (tab === 'rec') chans = store.get('liveHist', []);
+  if (tab === 'fav') chans = liveFavs().filter(c => !isVod(c));
+  else if (tab === 'rec') chans = store.get('liveHist', []).filter(c => !isVod(c));
   else {
     body.innerHTML = '<div class="loading"><div class="spin"></div>Cargando tus listas y buscando canales de ' + (tab === 'nba' ? 'NBA' : 'deportes') + '…</div>';
     const res = await Promise.all(lists.map(l => {
       const cached = store.get('m3uc_' + l.id, null);
-      if (cached && Date.now() - cached.t < 6 * 3600e3) return Promise.resolve({ l, items: cached.items });
-      return getM3U(l.url, l.ua).then(r => { store.set('m3uc_' + l.id, { t: Date.now(), items: r.items, total: r.total }); return { l, items: r.items }; }).catch(e => ({ l, err: e.message, items: (cached && cached.items) || [] }));
+      if (cached && cached.v === 2 && Date.now() - cached.t < 6 * 3600e3) return Promise.resolve({ l, items: cached.items });
+      return getM3U(l.url, l.ua).then(r => { const items = r.items.filter(isSportsCh); store.set('m3uc_' + l.id, { t: Date.now(), items, total: r.total, v: 2 }); return { l, items }; }).catch(e => ({ l, err: e.message, items: (cached && cached.items) || [] }));
     }));
     if (!document.getElementById('lbody')) return;
     const errs = res.filter(r => r.err).map(r => '<div class="err" style="margin-bottom:8px">No se pudo cargar <b>' + esc(r.l.name) + '</b>: ' + esc(r.err) + '</div>').join('');
     res.forEach(r => r.items.forEach(c => chans.push(Object.assign({ ua: r.l.ua || '', list: r.l.name }, c))));
-    if (tab === 'nba') chans = chans.filter(c => reNBA.test(c.n + ' | ' + c.g));
+    chans = chans.filter(isSportsCh);
+    if (tab === 'nba') chans = chans.filter(isNBACh);
     body.innerHTML = errs;
   }
   const qv = q.q || '';
@@ -1808,7 +1818,7 @@ function liveListsUI(body) {
     '<details><summary class="note">Opciones avanzadas</summary><div class="ctrls"><input class="inp" id="mla" placeholder="User-Agent (opcional)" style="flex:1"></div></details>' +
     '<button class="pri" id="mladd">Agregar lista</button></div>' +
     '<h2>Mis listas</h2>' + (lists.length ? '<div class="card">' + lists.map(l => { const c = store.get('m3uc_' + l.id, null); return '<div class="set"><div><b>' + esc(l.name) + '</b><small style="word-break:break-all">' + esc(l.url.replace(/(password|pass|pwd)=[^&]+/i, '$1=•••')) + '</small><small>' + (c ? c.items.length + ' canales de deportes/NBA' + (c.total ? ' de ' + c.total + ' en total' : '') + ' · actualizada ' + ago(c.t) : 'Sin cargar') + '</small></div><div class="ctrls" style="margin:0;flex-wrap:nowrap"><button data-r="' + l.id + '">↻</button><button data-d="' + l.id + '">🗑</button></div></div>'; }).join('') + '</div>' : '<div class="empty">No tienes listas todavía.</div>') +
-    '<p class="note">La app guarda solo los canales de NBA y deportes de cada lista (así carga rápido) y los actualiza cada 6 horas. Usa listas a las que tengas derecho de acceso. NBA Hoops no incluye ni vende canales.</p>';
+    '<p class="note">La app guarda solo canales de NBA y deportes de cada lista: quita películas, series, VOD, novelas, infantiles y adultos (así carga rápido) y los actualiza cada 6 horas. Usa listas a las que tengas derecho de acceso. NBA Hoops no incluye ni vende canales.</p>';
   document.getElementById('mladd').onclick = () => {
     const name = document.getElementById('mln').value.trim() || 'Lista ' + (lists.length + 1);
     const url = document.getElementById('mlu').value.trim();

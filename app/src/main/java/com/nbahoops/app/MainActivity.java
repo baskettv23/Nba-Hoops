@@ -235,11 +235,14 @@ public class MainActivity extends Activity {
 
         /** Descarga una lista M3U y devuelve solo los canales que cumplen el filtro (para no pasar listas gigantes a la web). */
         @JavascriptInterface
-        public void fetchM3U(final String id, final String url, final String regex, final String ua) {
+        public void fetchM3U(final String id, final String url, final String regex, final String ua, final String excludeGroup) {
             pool.execute(() -> {
                 HttpURLConnection c = null;
                 try {
                     java.util.regex.Pattern pat = java.util.regex.Pattern.compile(regex, java.util.regex.Pattern.CASE_INSENSITIVE);
+                    java.util.regex.Pattern exG = java.util.regex.Pattern.compile(excludeGroup == null || excludeGroup.isEmpty() ? "$^" : excludeGroup, java.util.regex.Pattern.CASE_INSENSITIVE);
+                    java.util.regex.Pattern exName = java.util.regex.Pattern.compile("\\bS\\d{1,2}\\s?E\\d{1,3}\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
+                    java.util.regex.Pattern exUrl = java.util.regex.Pattern.compile("/(movie|movies|series|vod)/|\\.(mp4|mkv|avi|mov)(\\?|$)", java.util.regex.Pattern.CASE_INSENSITIVE);
                     java.util.regex.Pattern attr = java.util.regex.Pattern.compile("([a-zA-Z-]+)=\"([^\"]*)\"");
                     String cur = url; int redirects = 0;
                     while (true) {
@@ -271,7 +274,8 @@ public class MainActivity extends Activity {
                             if (m.group(1).equalsIgnoreCase("group-title")) group = m.group(2);
                             else if (m.group(1).equalsIgnoreCase("tvg-logo")) logo = m.group(2);
                         }
-                        if (pat.matcher(name + " | " + group).find() && out.length() < 4000) {
+                        boolean vod = exG.matcher(group).find() || exName.matcher(name).find() || exUrl.matcher(line).find();
+                        if (!vod && pat.matcher(name + " | " + group).find() && out.length() < 4000) {
                             JSONObject o = new JSONObject();
                             o.put("n", name); o.put("g", group); o.put("l", logo); o.put("u", line);
                             out.put(o);
