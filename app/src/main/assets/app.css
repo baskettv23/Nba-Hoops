@@ -263,3 +263,52 @@ svg.court{width:100%;height:auto;display:block;border-radius:8px}
 label{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--muted)}
 .suggest{z-index:40}
 .st td .lu{white-space:normal;font-size:12px;line-height:1.35;min-width:110px;max-width:140px}
+
+/* ===== En vivo ===== */
+.chs{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.ch{display:flex;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.chp{flex:1;display:flex;align-items:center;gap:10px;border:0;border-radius:0;background:none;text-align:left;padding:8px 10px;min-width:0}
+.chp:focus{outline:3px solid var(--orange);outline-offset:-3px}
+.chp img{width:44px;height:32px;object-fit:contain;flex:none}
+.chi{width:44px;text-align:center;font-size:22px;flex:none}
+.chn{min-width:0;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis}
+.chn small{display:block;color:var(--muted);font-weight:400;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chf{border:0;border-left:1px solid var(--line);border-radius:0;background:none;color:var(--bd);font-size:20px;padding:0 12px}
+.chf.on{color:var(--orange)}
+details{margin:6px 0 10px}
+/* ===== Apuestas ===== */
+.wallet{display:flex;justify-content:space-between;align-items:center;background:linear-gradient(135deg,#14213D,#2A1B5E);color:#fff;border-radius:12px;padding:12px 14px;margin-bottom:12px}
+.wallet small{display:block;opacity:.75}
+.wallet b{font-size:26px;font-family:var(--mono)}
+.wallet button{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.3)}
+.game.bet .bh,.game.bet .br{display:grid;grid-template-columns:70px 1fr 1fr 1fr;gap:6px;align-items:center}
+.game.bet .bh{font-size:11px;color:var(--muted);text-align:center;font-weight:700;text-transform:uppercase}
+.game.bet .br{margin-top:6px}
+.bt{display:flex;align-items:center;gap:6px;font-weight:700}
+.bt img{width:24px;height:24px;object-fit:contain}
+.ob{display:flex;flex-direction:column;align-items:center;padding:6px 4px;border-radius:8px;line-height:1.2}
+.ob span{font-size:12px;color:var(--muted)}
+.ob b{font-family:var(--mono);font-size:14px}
+.ob.on{background:var(--orange);border-color:var(--orange);color:#fff}
+.ob.on span{color:#fff}
+.ob:disabled{opacity:.45}
+.slip{position:fixed;left:0;right:0;bottom:0;z-index:45;background:var(--card);border-top:3px solid var(--orange);box-shadow:0 -10px 30px rgba(0,0,0,.25);max-height:75vh;overflow:auto;padding-bottom:env(safe-area-inset-bottom)}
+.slip .sh{width:100%;border:0;border-radius:0;background:var(--navy);color:#fff;font-weight:700;display:flex;justify-content:space-between;padding:10px 14px}
+.slip .sb{display:none;padding:8px 12px 12px;max-width:640px;margin:0 auto}
+.slip.open .sb{display:block}
+.sl{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.sl>div{flex:1;min-width:0}
+.sl small{display:block;color:var(--muted)}
+.sl .od{font-family:var(--mono);font-weight:700}
+.sl button{border:0;background:none;color:var(--muted);padding:2px 6px}
+.sum{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px;margin-top:6px}
+.tag.win{background:#D9F2E1;color:#1C7C3A}
+html[data-theme=dark] .tag.win{background:#173D25;color:#8FE3A8}
+.bc{margin-bottom:10px}.bc.W{border-left:5px solid #27AE60}.bc.L{border-left:5px solid #E5383B}.bc.pend{border-left:5px solid #E0B23A}
+.calc{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-top:12px}
+.calc div{background:var(--navy);color:#fff;border-radius:12px;padding:12px;text-align:center}
+.calc b{display:block;font-size:24px;font-family:var(--mono);color:#FFB37A}
+.calc small{opacity:.8}
+.toast{position:fixed;left:50%;bottom:90px;transform:translate(-50%,20px);background:#14213D;color:#fff;padding:10px 16px;border-radius:10px;z-index:60;opacity:0;transition:all .3s;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+body:has(.slip) main{padding-bottom:120px}

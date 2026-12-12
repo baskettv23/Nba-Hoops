@@ -224,6 +224,70 @@ public class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface
+        public void play(final String url, final String title, final String ua) {
+            main.post(() -> {
+                Intent i = new Intent(MainActivity.this, PlayerActivity.class);
+                i.putExtra("url", url); i.putExtra("title", title); i.putExtra("ua", ua);
+                startActivity(i);
+            });
+        }
+
+        /** Descarga una lista M3U y devuelve solo los canales que cumplen el filtro (para no pasar listas gigantes a la web). */
+        @JavascriptInterface
+        public void fetchM3U(final String id, final String url, final String regex, final String ua) {
+            pool.execute(() -> {
+                HttpURLConnection c = null;
+                try {
+                    java.util.regex.Pattern pat = java.util.regex.Pattern.compile(regex, java.util.regex.Pattern.CASE_INSENSITIVE);
+                    java.util.regex.Pattern attr = java.util.regex.Pattern.compile("([a-zA-Z-]+)=\"([^\"]*)\"");
+                    String cur = url; int redirects = 0;
+                    while (true) {
+                        c = (HttpURLConnection) new URL(cur).openConnection();
+                        c.setInstanceFollowRedirects(true);
+                        c.setConnectTimeout(20000); c.setReadTimeout(60000);
+                        c.setRequestProperty("User-Agent", ua == null || ua.isEmpty() ? "VLC/3.0.20 LibVLC/3.0.20" : ua);
+                        int code = c.getResponseCode();
+                        if ((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && redirects++ < 5) {
+                            cur = new URL(new URL(cur), c.getHeaderField("Location")).toString(); c.disconnect(); continue;
+                        }
+                        if (code >= 400) throw new Exception("HTTP " + code);
+                        break;
+                    }
+                    java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(), "UTF-8"));
+                    org.json.JSONArray out = new org.json.JSONArray();
+                    String line, inf = null; int total = 0;
+                    while ((line = br.readLine()) != null) {
+                        line = line.trim();
+                        if (line.startsWith("#EXTINF")) { inf = line; continue; }
+                        if (line.isEmpty() || line.startsWith("#")) continue;
+                        if (inf == null) continue;
+                        total++;
+                        int comma = inf.lastIndexOf(',');
+                        String name = comma >= 0 ? inf.substring(comma + 1).trim() : "";
+                        String group = "", logo = "";
+                        java.util.regex.Matcher m = attr.matcher(comma >= 0 ? inf.substring(0, comma) : inf);
+                        while (m.find()) {
+                            if (m.group(1).equalsIgnoreCase("group-title")) group = m.group(2);
+                            else if (m.group(1).equalsIgnoreCase("tvg-logo")) logo = m.group(2);
+                        }
+                        if (pat.matcher(name + " | " + group).find() && out.length() < 4000) {
+                            JSONObject o = new JSONObject();
+                            o.put("n", name); o.put("g", group); o.put("l", logo); o.put("u", line);
+                            out.put(o);
+                        }
+                        inf = null;
+                    }
+                    br.close();
+                    JSONObject res = new JSONObject();
+                    res.put("total", total); res.put("items", out);
+                    deliver(id, true, res.toString());
+                } catch (Exception e) {
+                    deliver(id, false, String.valueOf(e.getMessage()));
+                } finally { if (c != null) c.disconnect(); }
+            });
+        }
+
         /** GET con cabeceras extra (NBA.com exige Referer/Origin de nba.com). */
         @JavascriptInterface
         public void fetchH(final String id, final String url, final String headersJson) {

@@ -703,6 +703,8 @@ async function viewGame(id) {
     const logo = t => (t.logos && t.logos[0] && t.logos[0].href) || t.logo || '';
     const mid = st.state === 'in' ? '<span class="live">● EN VIVO</span><br>' + esc(st.shortDetail || '') : esc(st.state === 'pre' ? fmtDay(hc.date) + ' ' + fmtTime(hc.date) : (st.shortDetail || 'Final'));
     let html = '<div class="bxh">' + cs.map((c, i) => '<div class="t"><a href="#/equipo/' + (c.team || {}).id + '"><img src="' + esc(logo(c.team || {})) + '" alt=""><b>' + esc((c.team || {}).displayName || '') + '</b></a>' + (c.record && c.record[0] ? '<small>' + esc(c.record[0].displayValue || c.record[0].summary || '') + '</small>' : '') + '</div>' + (i === 0 ? '<div><div class="sc">' + esc(cs[0].score || '–') + ' – ' + esc((cs[1] || {}).score || '–') + '</div><div class="mid">' + mid + '</div></div>' : '')).join('') + '</div>';
+    const nick = c => ((c.team || {}).name || (c.team || {}).shortDisplayName || (c.team || {}).abbreviation || '');
+    html += '<div class="actbar"><a class="btn" href="#/envivo?tab=nba&q=' + encodeURIComponent(nick(cs[1] || cs[0] || {})) + '">📺 Buscar en mis listas</a>' + (st.state === 'pre' ? '<a class="btn" href="#/apuestas">🎲 Ver líneas</a>' : '') + '</div>';
     // Parciales
     const per = Math.max(0, ...cs.map(c => (c.linescores || []).length));
     if (per) {
@@ -1722,6 +1724,298 @@ async function playerOfficialHTML(name) {
     '<p class="note">Fuente: NBA.com (oficial). El número º es su lugar entre jugadores con 10+ partidos y 15+ minutos.</p>';
 }
 
+
+/* ================= EN VIVO: listas M3U del usuario ================= */
+const NBA_TEAMS_RE = 'Hawks|Celtics|Nets|Hornets|Bulls|Cavaliers|Cavs|Mavericks|Mavs|Nuggets|Pistons|Warriors|Rockets|Pacers|Clippers|Lakers|Grizzlies|Heat|Bucks|Timberwolves|Wolves|Pelicans|Knicks|Thunder|Magic|76ers|Sixers|Suns|Trail Blazers|Blazers|Kings|Spurs|Raptors|Jazz|Wizards';
+const RE_NBA = '\\bNBA\\b|League ?Pass|NBA ?TV|' + NBA_TEAMS_RE;
+const RE_SPORTS = RE_NBA + '|sport|deport|espn|\\bTNT\\b|\\bTBS\\b|\\bABC\\b|fox ?sports|\\bFS1\\b|bein|dazn|tudn|nbc ?sports|cbs ?sports|bally|fanduel sports|\\bMSG\\b|\\bYES\\b|altitude|root sports|spectrum sports|monumental|space city|marquee|\\bNESN\\b|\\bSNY\\b|sportsnet|\\bTSN\\b|\\bGOL\\b|win sports|claro sports|movistar|truTV|prime video|peacock|\\bNBA\\b';
+const reNBA = new RegExp(RE_NBA, 'i');
+function m3uLists() { return store.get('m3u', []); }
+function liveFavs() { return store.get('liveFavs', []); }
+function getM3U(url, ua) {
+  if (window.HoopsNative && window.HoopsNative.fetchM3U) {
+    return new Promise((resolve, reject) => {
+      const id = 'm' + (++reqId); pending[id] = { resolve, reject };
+      window.HoopsNative.fetchM3U(id, url, RE_SPORTS, ua || '');
+      setTimeout(() => { if (pending[id]) { delete pending[id]; reject(new Error('La lista tardó demasiado')); } }, 120000);
+    });
+  }
+  // Navegador: parsear aquí
+  return fetch(url).then(r => r.text()).then(t => {
+    const re = new RegExp(RE_SPORTS, 'i'); const items = []; let inf = null, total = 0;
+    t.split(/\r?\n/).forEach(l => { l = l.trim(); if (l.startsWith('#EXTINF')) { inf = l; return; } if (!l || l[0] === '#' || !inf) return; total++;
+      const c = inf.lastIndexOf(','); const n = c >= 0 ? inf.slice(c + 1).trim() : ''; const g = (inf.match(/group-title="([^"]*)"/i) || [])[1] || ''; const lg = (inf.match(/tvg-logo="([^"]*)"/i) || [])[1] || '';
+      if (re.test(n + ' | ' + g)) items.push({ n, g, l: lg, u: l }); inf = null; });
+    return { total, items };
+  });
+}
+function playChannel(ch) {
+  const hist = store.get('liveHist', []).filter(x => x.u !== ch.u); hist.unshift(ch); store.set('liveHist', hist.slice(0, 12));
+  if (window.HoopsNative && window.HoopsNative.play) window.HoopsNative.play(ch.u, ch.n, ch.ua || '');
+  else window.open(ch.u, '_blank');
+}
+async function viewLive(q) {
+  const lists = m3uLists();
+  const tab = q.tab || (lists.length ? 'nba' : 'listas');
+  const tabs = [['nba', '🏀 NBA'], ['dep', 'Deportes'], ['fav', '★ Favoritos'], ['rec', 'Recientes'], ['listas', '⚙ Mis listas']];
+  $app.innerHTML = '<h1>📺 En vivo</h1><p class="sub">Canales de NBA y deportes de tus propias listas M3U/IPTV</p>' +
+    '<div class="ctrls"><div class="seg" id="ltabs">' + tabs.map(x => '<button data-t="' + x[0] + '"' + (x[0] === tab ? ' class="on"' : '') + '>' + x[1] + '</button>').join('') + '</div></div><div id="lbody"></div>';
+  document.querySelectorAll('#ltabs button').forEach(b => b.onclick = () => { location.hash = '#/envivo?tab=' + b.dataset.t; });
+  const body = document.getElementById('lbody');
+  if (tab === 'listas') return liveListsUI(body);
+  if (!lists.length) { body.innerHTML = '<div class="empty">Todavía no tienes listas. Ve a <a href="#/envivo?tab=listas">⚙ Mis listas</a> y agrega el enlace de tu lista M3U.</div>'; return; }
+  let chans = [];
+  if (tab === 'fav') chans = liveFavs();
+  else if (tab === 'rec') chans = store.get('liveHist', []);
+  else {
+    body.innerHTML = '<div class="loading"><div class="spin"></div>Cargando tus listas y buscando canales de ' + (tab === 'nba' ? 'NBA' : 'deportes') + '…</div>';
+    const res = await Promise.all(lists.map(l => {
+      const cached = store.get('m3uc_' + l.id, null);
+      if (cached && Date.now() - cached.t < 6 * 3600e3) return Promise.resolve({ l, items: cached.items });
+      return getM3U(l.url, l.ua).then(r => { store.set('m3uc_' + l.id, { t: Date.now(), items: r.items, total: r.total }); return { l, items: r.items }; }).catch(e => ({ l, err: e.message, items: (cached && cached.items) || [] }));
+    }));
+    if (!document.getElementById('lbody')) return;
+    const errs = res.filter(r => r.err).map(r => '<div class="err" style="margin-bottom:8px">No se pudo cargar <b>' + esc(r.l.name) + '</b>: ' + esc(r.err) + '</div>').join('');
+    res.forEach(r => r.items.forEach(c => chans.push(Object.assign({ ua: r.l.ua || '', list: r.l.name }, c))));
+    if (tab === 'nba') chans = chans.filter(c => reNBA.test(c.n + ' | ' + c.g));
+    body.innerHTML = errs;
+  }
+  const qv = q.q || '';
+  const wrap = document.createElement('div'); body.appendChild(wrap);
+  const draw = (filter) => {
+    const f = (filter || '').toLowerCase();
+    const list = chans.filter(c => !f || (c.n + ' ' + c.g).toLowerCase().includes(f)).slice(0, 600);
+    const favU = new Set(liveFavs().map(x => x.u));
+    wrap.innerHTML = '<div class="ctrls"><input class="inp" id="lq" placeholder="Buscar canal (ej. Lakers, ESPN)…" value="' + esc(filter || '') + '" style="flex:1;min-width:200px"><span class="note">' + list.length + ' canales</span></div>' +
+      (list.length ? '<div class="chs">' + list.map((c, i) => '<div class="ch"><button class="chp" data-i="' + i + '">' + (c.l ? '<img loading="lazy" src="' + esc(c.l) + '" alt="" onerror="this.remove()">' : '<span class="chi">📺</span>') + '<span class="chn">' + esc(c.n) + '<small>' + esc(c.g || c.list || '') + '</small></span></button><button class="chf' + (favU.has(c.u) ? ' on' : '') + '" data-i="' + i + '" aria-label="Favorito">★</button></div>').join('') + '</div>'
+        : '<div class="empty">' + (tab === 'fav' ? 'Marca canales con ★ para tenerlos aquí.' : tab === 'rec' ? 'Aquí salen los últimos canales que viste.' : 'No hay canales que coincidan. Revisa la pestaña Deportes o busca por otro nombre.') + '</div>');
+    wrap.querySelectorAll('.chp').forEach(b => b.onclick = () => playChannel(list[+b.dataset.i]));
+    wrap.querySelectorAll('.chf').forEach(b => b.onclick = () => {
+      const c = list[+b.dataset.i]; let fv = liveFavs();
+      if (fv.some(x => x.u === c.u)) fv = fv.filter(x => x.u !== c.u); else fv.unshift({ n: c.n, g: c.g, l: c.l, u: c.u, ua: c.ua });
+      store.set('liveFavs', fv); b.classList.toggle('on');
+    });
+    const inp = document.getElementById('lq'); let t;
+    inp.oninput = () => { clearTimeout(t); t = setTimeout(() => { draw(inp.value); const n = document.getElementById('lq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
+  };
+  draw(qv);
+}
+function liveListsUI(body) {
+  const lists = m3uLists();
+  body.innerHTML = '<div class="card"><h3 style="margin-top:0">Agregar lista</h3>' +
+    '<div class="ctrls"><input class="inp" id="mln" placeholder="Nombre (ej. Mi IPTV)" style="flex:1;min-width:160px"></div>' +
+    '<div class="ctrls"><input class="inp" id="mlu" placeholder="Enlace M3U (http://…/get.php?…&type=m3u_plus)" style="flex:1;min-width:220px"></div>' +
+    '<details><summary class="note">Opciones avanzadas</summary><div class="ctrls"><input class="inp" id="mla" placeholder="User-Agent (opcional)" style="flex:1"></div></details>' +
+    '<button class="pri" id="mladd">Agregar lista</button></div>' +
+    '<h2>Mis listas</h2>' + (lists.length ? '<div class="card">' + lists.map(l => { const c = store.get('m3uc_' + l.id, null); return '<div class="set"><div><b>' + esc(l.name) + '</b><small style="word-break:break-all">' + esc(l.url.replace(/(password|pass|pwd)=[^&]+/i, '$1=•••')) + '</small><small>' + (c ? c.items.length + ' canales de deportes/NBA' + (c.total ? ' de ' + c.total + ' en total' : '') + ' · actualizada ' + ago(c.t) : 'Sin cargar') + '</small></div><div class="ctrls" style="margin:0;flex-wrap:nowrap"><button data-r="' + l.id + '">↻</button><button data-d="' + l.id + '">🗑</button></div></div>'; }).join('') + '</div>' : '<div class="empty">No tienes listas todavía.</div>') +
+    '<p class="note">La app guarda solo los canales de NBA y deportes de cada lista (así carga rápido) y los actualiza cada 6 horas. Usa listas a las que tengas derecho de acceso. NBA Hoops no incluye ni vende canales.</p>';
+  document.getElementById('mladd').onclick = () => {
+    const name = document.getElementById('mln').value.trim() || 'Lista ' + (lists.length + 1);
+    const url = document.getElementById('mlu').value.trim();
+    if (!/^https?:\/\//i.test(url)) { alert('Pon un enlace que empiece con http:// o https://'); return; }
+    const l = { id: Date.now().toString(36), name, url, ua: document.getElementById('mla').value.trim() };
+    store.set('m3u', lists.concat(l)); location.hash = '#/envivo?tab=nba';
+  };
+  body.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { if (!confirm('¿Borrar esta lista?')) return; store.set('m3u', m3uLists().filter(x => x.id !== b.dataset.d)); try { localStorage.removeItem('hoops_m3uc_' + b.dataset.d); } catch (e) {} liveListsUI(body); });
+  body.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { try { localStorage.removeItem('hoops_m3uc_' + b.dataset.r); } catch (e) {} location.hash = '#/envivo?tab=nba'; });
+}
+
+/* ================= APUESTAS ================= */
+const amToDec = o => { o = +o; if (!isFinite(o) || o === 0) o = -110; return o > 0 ? 1 + o / 100 : 1 + 100 / Math.abs(o); };
+const decToAm = d => d >= 2 ? '+' + Math.round((d - 1) * 100) : '-' + Math.round(100 / (d - 1));
+const amTxt = o => { o = +o; return !isFinite(o) ? '-110' : (o > 0 ? '+' : '') + Math.round(o); };
+const lineTxt = v => (v > 0 ? '+' : '') + v;
+function bank() { return store.get('bank', 1000); }
+function setBank(v) { store.set('bank', Math.round(v * 100) / 100); }
+function bets() { return store.get('bets', []); }
+let slip = store.get('slip', []);
+function saveSlip() { store.set('slip', slip); drawSlip(); }
+
+async function oddsFor(eid) {
+  const d = await getJSON(CORE + '/events/' + eid + '/competitions/' + eid + '/odds', 10 * 60e3);
+  const o = (d.items || []).sort((a, b) => ((a.provider || {}).priority || 9) - ((b.provider || {}).priority || 9))[0];
+  if (!o) return null;
+  const A = o.awayTeamOdds || {}, H = o.homeTeamOdds || {};
+  const hs = isFinite(+o.spread) ? +o.spread : (H.current && parseFloat(H.current.pointSpread)) || NaN;
+  return {
+    prov: (o.provider || {}).name || '', details: o.details || '',
+    spH: hs, spA: isFinite(hs) ? -hs : NaN, spHo: H.spreadOdds || (H.current && H.current.spread && H.current.spread.american) || -110, spAo: A.spreadOdds || (A.current && A.current.spread && A.current.spread.american) || -110,
+    tot: +o.overUnder, ov: o.overOdds || -110, un: o.underOdds || -110,
+    mlH: H.moneyLine, mlA: A.moneyLine
+  };
+}
+function selKey(s) { return s.eid + ':' + s.market + ':' + s.side; }
+function toggleSel(s) {
+  const k = selKey(s);
+  if (slip.some(x => selKey(x) === k)) slip = slip.filter(x => selKey(x) !== k);
+  else { slip = slip.filter(x => !(x.eid === s.eid && x.market === s.market)); slip.push(s); }
+  saveSlip();
+  document.querySelectorAll('.ob').forEach(b => b.classList.toggle('on', slip.some(x => selKey(x) === b.dataset.k)));
+}
+function legTxt(s) {
+  if (s.market === 'ml') return s.team + ' (ganador)';
+  if (s.market === 'sp') return s.team + ' ' + lineTxt(s.line);
+  return (s.side === 'over' ? 'Más de ' : 'Menos de ') + s.line + ' pts';
+}
+
+function drawSlip() {
+  let el = document.getElementById('slip');
+  if (!stillOn('apuestas')) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'slip'; document.body.appendChild(el); }
+  if (!slip.length) { el.innerHTML = ''; el.className = ''; return; }
+  const games = new Set(slip.map(s => s.eid));
+  const canParlay = slip.length >= 2 && games.size === slip.length;
+  let mode = store.get('slipMode', 'parlay'); if (!canParlay) mode = 'directa';
+  const stake = +store.get('slipStake', 50);
+  const dec = slip.reduce((p, s) => p * amToDec(s.odds), 1);
+  const pay = mode === 'parlay' ? stake * dec : slip.reduce((t, s) => t + stake * amToDec(s.odds), 0);
+  const cost = mode === 'parlay' ? stake : stake * slip.length;
+  el.className = 'slip' + (store.get('slipOpen', true) ? ' open' : '');
+  el.innerHTML = '<button class="sh" id="slipT">🎟️ Boleto · ' + slip.length + ' selecci' + (slip.length === 1 ? 'ón' : 'ones') + (mode === 'parlay' ? ' · Parlay ' + decToAm(dec) : '') + '<span>' + (store.get('slipOpen', true) ? '▾' : '▴') + '</span></button>' +
+    '<div class="sb">' + slip.map((s, i) => '<div class="sl"><div><b>' + esc(legTxt(s)) + '</b><small>' + esc(s.game) + ' · ' + esc({ ml: 'Moneyline', sp: 'Spread', tot: 'Total' }[s.market]) + '</small></div><span class="od">' + amTxt(s.odds) + '</span><button data-x="' + i + '" aria-label="Quitar">✕</button></div>').join('') +
+    (slip.length >= 2 ? '<div class="seg" style="margin:8px 0"><button data-m="parlay"' + (mode === 'parlay' ? ' class="on"' : '') + (canParlay ? '' : ' disabled') + '>Parlay</button><button data-m="directa"' + (mode === 'directa' ? ' class="on"' : '') + '>Directas</button></div>' + (canParlay ? '' : '<p class="note">No se puede hacer parlay con 2 selecciones del mismo juego.</p>') : '') +
+    '<div class="ctrls" style="margin:8px 0"><label>Monto ' + (mode === 'directa' && slip.length > 1 ? 'por apuesta' : '') + ' <input class="inp" id="stk" type="number" min="1" value="' + stake + '" style="width:90px"></label>' + [10, 50, 100].map(v => '<button data-s="' + v + '">' + v + '</button>').join('') + '</div>' +
+    '<div class="sum"><span>Costo: <b>' + cost.toFixed(0) + ' 🪙</b></span><span>Cobro posible: <b>' + pay.toFixed(2) + ' 🪙</b></span></div>' +
+    '<div class="ctrls" style="margin:8px 0 0"><button id="sclr">Limpiar</button><button id="scalc">Calcular con $</button><button class="pri" id="sbet" style="flex:1">Apostar ' + cost.toFixed(0) + ' 🪙</button></div><p class="note" style="margin:6px 0 0">Saldo: ' + bank().toFixed(0) + ' 🪙 · monedas virtuales, sin dinero real</p></div>';
+  document.getElementById('slipT').onclick = () => { store.set('slipOpen', !store.get('slipOpen', true)); drawSlip(); };
+  el.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { slip.splice(+b.dataset.x, 1); saveSlip(); document.querySelectorAll('.ob').forEach(x => x.classList.toggle('on', slip.some(s => selKey(s) === x.dataset.k))); });
+  el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { store.set('slipMode', b.dataset.m); drawSlip(); });
+  el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { store.set('slipStake', +b.dataset.s); drawSlip(); });
+  const stk = document.getElementById('stk'); stk.onchange = () => { store.set('slipStake', Math.max(1, +stk.value || 1)); drawSlip(); };
+  document.getElementById('sclr').onclick = () => { slip = []; saveSlip(); document.querySelectorAll('.ob.on').forEach(x => x.classList.remove('on')); };
+  document.getElementById('scalc').onclick = () => { store.set('calcLegs', slip.map(s => ({ o: amTxt(s.odds), t: legTxt(s) }))); location.hash = '#/apuestas?tab=calc'; };
+  document.getElementById('sbet').onclick = () => {
+    if (cost > bank()) { alert('No tienes suficientes monedas. Saldo: ' + bank().toFixed(0)); return; }
+    const now = Date.now(); const all = bets();
+    if (mode === 'parlay') all.unshift({ id: now.toString(36), t: now, type: 'parlay', stake, legs: slip.map(s => Object.assign({}, s)), status: 'pend' });
+    else slip.forEach((s, i) => all.unshift({ id: (now + i).toString(36), t: now, type: 'directa', stake, legs: [Object.assign({}, s)], status: 'pend' }));
+    store.set('bets', all); setBank(bank() - cost);
+    slip = []; saveSlip(); document.querySelectorAll('.ob.on').forEach(x => x.classList.remove('on'));
+    toast('✅ Apuesta hecha. Se cobra sola cuando terminen los juegos.');
+  };
+}
+function toast(msg) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t);
+  setTimeout(() => t.classList.add('show'), 10); setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, 3500);
+}
+
+// Cobro automático
+async function settleBets(silent) {
+  const all = bets(); const pend = all.filter(b => b.status === 'pend'); if (!pend.length) return 0;
+  const eids = [...new Set(pend.flatMap(b => b.legs.map(l => l.eid)))];
+  const res = {};
+  await Promise.all(eids.map(e => getJSON(SITE + '/summary?event=' + e, 60e3).then(d => {
+    const hc = ((d.header || {}).competitions || [])[0] || {};
+    const st = (hc.status || {}).type || {};
+    if (!st.completed) return;
+    const cs = hc.competitors || []; const H = cs.find(c => c.homeAway === 'home') || {}, A = cs.find(c => c.homeAway === 'away') || {};
+    res[e] = { h: num(H.score), a: num(A.score) };
+  }).catch(() => {})));
+  let won = 0, settledN = 0;
+  all.forEach(b => {
+    if (b.status !== 'pend') return;
+    if (!b.legs.every(l => res[l.eid])) {
+      if (b.type === 'parlay' && b.legs.some(l => res[l.eid] && grade(l, res[l.eid]) === 'L')) { b.status = 'L'; b.legs.forEach(l => { if (res[l.eid]) l.r = grade(l, res[l.eid]); }); settledN++; }
+      return;
+    }
+    b.legs.forEach(l => l.r = grade(l, res[l.eid]));
+    settledN++;
+    if (b.legs.some(l => l.r === 'L')) { b.status = 'L'; b.pay = 0; return; }
+    const live = b.legs.filter(l => l.r === 'W');
+    if (!live.length) { b.status = 'P'; b.pay = b.stake; }
+    else { b.status = 'W'; b.pay = b.stake * live.reduce((p, l) => p * amToDec(l.odds), 1); }
+    setBank(bank() + b.pay); if (b.status === 'W') won += b.pay;
+  });
+  store.set('bets', all);
+  if (!silent && settledN) toast(won > 0 ? '🎉 ¡Cobraste ' + won.toFixed(2) + ' 🪙!' : 'Se cobraron ' + settledN + ' apuesta(s).');
+  return settledN;
+}
+function grade(l, r) {
+  const me = l.side === 'home' ? r.h : r.a, op = l.side === 'home' ? r.a : r.h;
+  if (l.market === 'ml') return me > op ? 'W' : 'L';
+  if (l.market === 'sp') { const v = me + l.line - op; return v > 0 ? 'W' : v < 0 ? 'L' : 'P'; }
+  const t = r.h + r.a; return t === l.line ? 'P' : (l.side === 'over' ? (t > l.line ? 'W' : 'L') : (t < l.line ? 'W' : 'L'));
+}
+
+async function viewBets(q) {
+  const tab = q.tab || 'lineas';
+  $app.innerHTML = '<h1>🎲 Apuestas</h1><div class="wallet"><div><small>Tu saldo (práctica)</small><b>' + bank().toFixed(0) + ' 🪙</b></div><button id="wre">Reiniciar a 1,000</button></div>' +
+    '<div class="ctrls"><div class="seg" id="btabs">' + [['lineas', 'Líneas y apostar'], ['mis', 'Mis apuestas'], ['calc', 'Calculadora de parlay']].map(x => '<button data-t="' + x[0] + '"' + (x[0] === tab ? ' class="on"' : '') + '>' + x[1] + '</button>').join('') + '</div></div><div id="bbody"></div>' +
+    '<p class="note">Las apuestas de práctica usan monedas virtuales: no se gana ni se pierde dinero real. Si apuestas de verdad, hazlo solo en casas con licencia y con responsabilidad. ¿Problemas con el juego? Llama al 1-800-GAMBLER.</p>';
+  document.querySelectorAll('#btabs button').forEach(b => b.onclick = () => { location.hash = '#/apuestas?tab=' + b.dataset.t; });
+  document.getElementById('wre').onclick = () => { if (confirm('¿Reiniciar tu saldo a 1,000 monedas? Tus apuestas pendientes se mantienen.')) { setBank(1000); store.set('resets', store.get('resets', 0) + 1); viewBets(q); } };
+  const body = document.getElementById('bbody');
+  settleBets(false).then(n => { if (n && stillOn('apuestas')) { const w = document.querySelector('.wallet b'); if (w) w.textContent = bank().toFixed(0) + ' 🪙'; if (tab === 'mis' && document.getElementById('bbody')) myBets(document.getElementById('bbody')); } });
+  if (tab === 'mis') return myBets(body);
+  if (tab === 'calc') return parlayCalc(body);
+  // Líneas
+  const d = q.d && q.d.length === 8 ? new Date(+q.d.slice(0, 4), +q.d.slice(4, 6) - 1, +q.d.slice(6, 8)) : new Date();
+  const key = ymd(d); const prev = new Date(d); prev.setDate(d.getDate() - 1); const next = new Date(d); next.setDate(d.getDate() + 1);
+  body.innerHTML = '<div class="ctrls"><a class="btn" href="#/apuestas?d=' + ymd(prev) + '">‹</a><b style="text-transform:capitalize">' + esc(d.toLocaleDateString('es-PR', { weekday: 'long', day: 'numeric', month: 'short' })) + '</b><a class="btn" href="#/apuestas?d=' + ymd(next) + '">›</a><a class="btn" href="#/apuestas">Hoy</a></div><div id="lines"><div class="loading"><div class="spin"></div>Cargando líneas…</div></div>';
+  drawSlip();
+  try {
+    const sb = await getJSON(SITE + '/scoreboard?dates=' + key, 60e3);
+    const evs = sb.events || [];
+    const box = document.getElementById('lines'); if (!box) return;
+    if (!evs.length) { box.innerHTML = '<div class="empty">No hay juegos este día.</div>'; return; }
+    box.innerHTML = '<div class="grid games">' + evs.map(ev => '<div class="game bet" id="bg' + ev.id + '"><div class="loading" style="padding:10px"><div class="spin"></div></div></div>').join('') + '</div>';
+    evs.forEach(async ev => {
+      const el = document.getElementById('bg' + ev.id); if (!el) return;
+      const st = (ev.status || {}).type || {}; const comp = (ev.competitions || [])[0] || {};
+      const H = (comp.competitors || []).find(c => c.homeAway === 'home') || {}, A = (comp.competitors || []).find(c => c.homeAway === 'away') || {};
+      const ta = A.team || {}, th = H.team || {};
+      const open = st.state === 'pre';
+      let o = null; try { o = await oddsFor(ev.id); } catch (e) {}
+      const game = (ta.abbreviation || '') + ' @ ' + (th.abbreviation || '');
+      const mk = (market, side, team, line, odds, label) => {
+        const s = { eid: ev.id, date: key, market, side, team, line, odds: +odds || -110, game };
+        const k = selKey(s); const has = isFinite(market === 'ml' ? +odds : line);
+        return '<button class="ob' + (slip.some(x => selKey(x) === k) ? ' on' : '') + '" data-k="' + k + '" data-s=\'' + esc(JSON.stringify(s)) + '\'' + (open && has ? '' : ' disabled') + '><span>' + label + '</span><b>' + (has ? amTxt(odds) : '—') + '</b></button>';
+      };
+      const head = '<div class="gs"><span>' + (st.state === 'pre' ? esc(fmtTime(ev.date)) : st.state === 'in' ? '<span class="live">EN VIVO · cerrado</span>' : 'Final: ' + esc(A.score) + '-' + esc(H.score)) + '</span><span>' + esc(o ? o.prov : '') + '</span></div>';
+      const row = (c, t, side) => '<div class="br"><span class="bt"><img src="' + esc(t.logo || '') + '" alt="">' + esc(t.abbreviation || '') + '</span>' +
+        (o ? mk('sp', side, t.abbreviation, side === 'home' ? o.spH : o.spA, side === 'home' ? o.spHo : o.spAo, isFinite(o.spH) ? lineTxt(side === 'home' ? o.spH : o.spA) : '') +
+          mk('tot', side === 'away' ? 'over' : 'under', '', o.tot, side === 'away' ? o.ov : o.un, isFinite(o.tot) ? (side === 'away' ? 'O ' : 'U ') + o.tot : '') +
+          mk('ml', side, t.abbreviation, null, side === 'home' ? o.mlH : o.mlA, 'ML') : '') + '</div>';
+      el.innerHTML = head + '<div class="bh"><span></span><span>Spread</span><span>Total</span><span>Ganador</span></div>' + row(A, ta, 'away') + row(H, th, 'home') + (o ? '' : '<p class="note">Sin líneas publicadas todavía.</p>');
+      el.querySelectorAll('.ob').forEach(b => b.onclick = () => toggleSel(JSON.parse(b.dataset.s)));
+    });
+  } catch (e) { const b = document.getElementById('lines'); if (b) b.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+function myBets(body) {
+  const all = bets();
+  const done = all.filter(b => b.status !== 'pend'), pend = all.filter(b => b.status === 'pend');
+  const w = done.filter(b => b.status === 'W').length, l = done.filter(b => b.status === 'L').length;
+  const staked = done.reduce((s, b) => s + b.stake, 0), ret = done.reduce((s, b) => s + (b.pay || 0), 0);
+  const card = b => '<div class="card bc ' + b.status + '"><div class="tq-h"><span>' + (b.type === 'parlay' ? '🎯 Parlay de ' + b.legs.length : '📌 Directa') + ' · ' + new Date(b.t).toLocaleDateString('es-PR', { day: 'numeric', month: 'short' }) + '</span><span class="tag ' + ({ W: 'win', L: 'out', P: 'oth', pend: 'dtd' }[b.status]) + '">' + ({ W: 'Ganada', L: 'Perdida', P: 'Empate', pend: 'Pendiente' }[b.status]) + '</span></div>' +
+    b.legs.map(x => '<div class="sl"><div><b>' + esc(legTxt(x)) + '</b><small>' + esc(x.game) + '</small></div><span class="od">' + amTxt(x.odds) + '</span><span>' + ({ W: '✅', L: '❌', P: '➖' }[x.r] || '⏳') + '</span></div>').join('') +
+    '<div class="sum"><span>Apostado: <b>' + b.stake + ' 🪙</b></span><span>' + (b.status === 'pend' ? 'Cobro posible: <b>' + (b.stake * b.legs.reduce((p, x) => p * amToDec(x.odds), 1)).toFixed(2) : 'Cobrado: <b>' + (b.pay || 0).toFixed(2)) + ' 🪙</b></span></div></div>';
+  body.innerHTML = '<div class="chips"><div class="chip"><b>' + w + '-' + l + '</b>Récord</div><div class="chip"><b>' + (ret - staked >= 0 ? '+' : '') + (ret - staked).toFixed(0) + ' 🪙</b>Ganancia</div><div class="chip"><b>' + (staked ? ((ret - staked) / staked * 100).toFixed(1) : '0') + '%</b>ROI</div><div class="chip"><b>' + pend.length + '</b>Pendientes</div></div>' +
+    '<h2>Pendientes</h2>' + (pend.length ? pend.map(card).join('') : '<div class="empty">No tienes apuestas pendientes. Ve a <a href="#/apuestas">Líneas y apostar</a>.</div>') +
+    (done.length ? '<h2>Historial</h2>' + done.slice(0, 60).map(card).join('') : '');
+}
+function parlayCalc(body) {
+  let legs = store.get('calcLegs', [{ o: '-110' }, { o: '-110' }]);
+  const draw = () => {
+    const stake = +store.get('calcStake', 10);
+    const decs = legs.map(l => amToDec(parseFloat(l.o)));
+    const dec = decs.reduce((p, d) => p * d, 1);
+    const pay = stake * dec;
+    const prob = decs.reduce((p, d) => p * (1 / d), 1);
+    body.innerHTML = '<div class="card">' + legs.map((l, i) => '<div class="ctrls frow"><span style="min-width:60px">Pierna ' + (i + 1) + '</span><input class="inp co" data-i="' + i + '" value="' + esc(l.o) + '" inputmode="numeric" style="width:90px" aria-label="Odds americanas">' + (l.t ? '<small class="note" style="flex:1">' + esc(l.t) + '</small>' : '<span style="flex:1"></span>') + '<button data-x="' + i + '">✕</button></div>').join('') +
+      '<div class="ctrls"><button id="cadd">+ Agregar pierna</button><button id="cimp">Importar mi boleto</button></div>' +
+      '<div class="ctrls"><label>Apuesta $ <input class="inp" id="cst" type="number" min="1" value="' + stake + '" style="width:100px"></label></div></div>' +
+      '<div class="calc"><div><small>Odds del parlay</small><b>' + decToAm(dec) + '</b><small>decimal ' + dec.toFixed(2) + '</small></div><div><small>Cobro total</small><b>$' + pay.toFixed(2) + '</b></div><div><small>Ganancia</small><b>$' + (pay - stake).toFixed(2) + '</b></div><div><small>Prob. implícita</small><b>' + (prob * 100).toFixed(1) + '%</b></div></div>' +
+      '<p class="note">Escribe las odds americanas de cada selección (ej. -110, +150). La probabilidad implícita incluye el margen de la casa, así que la real suele ser menor.</p>';
+    body.querySelectorAll('.co').forEach(inp => inp.onchange = () => { legs[+inp.dataset.i].o = inp.value; store.set('calcLegs', legs); draw(); });
+    body.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { legs.splice(+b.dataset.x, 1); if (!legs.length) legs.push({ o: '-110' }); store.set('calcLegs', legs); draw(); });
+    document.getElementById('cadd').onclick = () => { legs.push({ o: '-110' }); store.set('calcLegs', legs); draw(); };
+    document.getElementById('cimp').onclick = () => { if (!slip.length) { alert('Tu boleto está vacío. Escoge selecciones en Líneas y apostar.'); return; } legs = slip.map(s => ({ o: amTxt(s.odds), t: legTxt(s) + ' · ' + s.game })); store.set('calcLegs', legs); draw(); };
+    const cst = document.getElementById('cst'); cst.onchange = () => { store.set('calcStake', Math.max(1, +cst.value || 1)); draw(); };
+  };
+  draw();
+}
+
 /* ---------- ACTUALIZACIÓN ---------- */
 const REPO_API = 'https://api.github.com/repos/baskettv23/Nba-Hoops/releases/latest';
 const Upd = (function () {
@@ -1796,8 +2090,11 @@ function route() {
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === r || (r === 'equipo' && a.dataset.r === 'equipos') || (r === 'juego' && a.dataset.r === 'hoy')));
   window.scrollTo(0, 0);
   clearLive();
+  if (r !== 'apuestas') { const sl = document.getElementById('slip'); if (sl) sl.remove(); }
   switch (r) {
     case 'hoy': return viewToday(q);
+    case 'envivo': return viewLive(q);
+    case 'apuestas': return viewBets(q);
     case 'avanzadas': return viewAdvanced(q);
     case 'oficial': return viewOfficial(q);
     case 'liga': return viewLeagueTeams();
@@ -1823,4 +2120,5 @@ window.addEventListener('hashchange', route);
 try { if (window.HoopsNative) document.getElementById('ver').textContent = 'v' + window.HoopsNative.version(); } catch (e) {}
 syncAlerts();
 route();
+setTimeout(() => settleBets(true), 4000);
 })();
