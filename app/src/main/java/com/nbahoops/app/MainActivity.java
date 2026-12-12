@@ -9,6 +9,9 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
 import java.io.File;
+import java.io.FileOutputStream;
+import android.util.Base64;
+import android.content.SharedPreferences;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -69,8 +72,21 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        web.loadUrl("file:///android_asset/index.html");
+        String route = getIntent() != null ? getIntent().getStringExtra("route") : null;
+        web.loadUrl("file:///android_asset/index.html" + (route != null ? "#" + route : ""));
         web.requestFocus(View.FOCUS_DOWN);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String route = intent != null ? intent.getStringExtra("route") : null;
+        if (route != null && web != null) web.evaluateJavascript("location.hash=" + JSONObject.quote("#" + route) + ";", null);
+    }
+
+    private void deliverRaw(final String id, final boolean ok, final String body) {
+        final String js = "window.__hoopsResolveRaw(" + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(body) + ");";
+        main.post(() -> { if (web != null) web.evaluateJavascript(js, null); });
     }
 
     @Override
@@ -87,6 +103,12 @@ public class MainActivity extends Activity {
         pool.shutdownNow();
         if (web != null) web.destroy();
         super.onDestroy();
+    }
+
+    private void askNotifPermission() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 42);
+        }
     }
 
     private long dlId = -1;
@@ -200,6 +222,76 @@ public class MainActivity extends Activity {
                     if (c != null) c.disconnect();
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void fetchB64(final String id, final String url) {
+            pool.execute(() -> {
+                HttpURLConnection c = null;
+                try {
+                    c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(15000); c.setReadTimeout(20000);
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) NBAHoops");
+                    InputStream in = c.getInputStream();
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buf = new byte[16384]; int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    in.close();
+                    String type = c.getContentType() != null ? c.getContentType() : "image/png";
+                    deliverRaw(id, true, "data:" + type + ";base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+                } catch (Exception e) {
+                    deliverRaw(id, false, String.valueOf(e.getMessage()));
+                } finally { if (c != null) c.disconnect(); }
+            });
+        }
+
+        @JavascriptInterface
+        public void shareImage(final String dataUrl, final String text) {
+            main.post(() -> {
+                try {
+                    String b64 = dataUrl.substring(dataUrl.indexOf(',') + 1);
+                    byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
+                    File dir = new File(getCacheDir(), "share");
+                    if (!dir.exists()) dir.mkdirs();
+                    File f = new File(dir, "nba-hoops.png");
+                    FileOutputStream fo = new FileOutputStream(f);
+                    fo.write(bytes); fo.close();
+                    Uri uri = Uri.parse("content://" + ShareProvider.AUTH + "/nba-hoops.png");
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType("image/png");
+                    i.putExtra(Intent.EXTRA_STREAM, uri);
+                    if (text != null && !text.isEmpty()) i.putExtra(Intent.EXTRA_TEXT, text);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    Intent ch = Intent.createChooser(i, "Compartir");
+                    ch.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(ch);
+                } catch (Exception e) {
+                    dlState("error:" + e.getMessage(), 0);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setAlerts(final String json) {
+            try {
+                JSONObject o = new JSONObject(json);
+                getSharedPreferences(AlertJob.PREFS, MODE_PRIVATE).edit().putString("cfg", json).apply();
+                boolean on = o.optBoolean("start") || o.optBoolean("final") || o.optBoolean("big");
+                AlertJob.schedule(getApplicationContext(), on);
+                if (on) main.post(MainActivity.this::askNotifPermission);
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void testNotif() {
+            main.post(MainActivity.this::askNotifPermission);
+            AlertJob.notify(getApplicationContext(), 777, "🏀 NBA Hoops", "¡Las alertas funcionan! Te avisaremos de tus favoritos.", null);
+        }
+
+        @JavascriptInterface
+        public boolean notifAllowed() {
+            if (Build.VERSION.SDK_INT >= 33) return checkSelfPermission("android.permission.POST_NOTIFICATIONS") == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            return true;
         }
 
         @JavascriptInterface
