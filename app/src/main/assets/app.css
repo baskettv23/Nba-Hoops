@@ -232,3 +232,33 @@ html[data-theme=dark] .tag.out{background:#4A1A18;color:#FFB4AB} html[data-theme
 .actbar button{font-size:14px;padding:6px 12px}
 .champ td.l b{color:var(--orange)}
 html[data-theme=dark] button.pri,html[data-theme=dark] .btn.pri,html[data-theme=dark] .seg button.on{background:var(--orange);border-color:var(--orange);color:#fff}
+
+/* ===== Mapa de tiros ===== */
+.shotwrap{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;align-items:start}
+@media (max-width:700px){.shotwrap{grid-template-columns:1fr}}
+svg.court{width:100%;height:auto;display:block;border-radius:8px}
+/* ===== Noticias ===== */
+.news{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.nw{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;color:var(--ink)}
+.nw:hover,.nw:focus{border-color:var(--orange)}
+.nw img{width:100%;aspect-ratio:16/9;object-fit:cover;background:var(--row)}
+.nw div{padding:10px 12px}
+.nw small{color:var(--orange);font-weight:600}
+.nw h3{margin:4px 0 6px;font-size:16px;line-height:1.3}
+.nw p{margin:0;color:var(--muted);font-size:13px}
+/* ===== Juegos ===== */
+.tq-h{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;font-weight:600}
+.tq{font-size:19px;margin:10px 0 14px}
+.topts{display:grid;gap:8px}
+.topt{text-align:left;padding:12px 14px;font-size:15px;border-radius:10px}
+.topt.ok{background:#1C7C3A;border-color:#1C7C3A;color:#fff}
+.topt.bad{background:#B3261E;border-color:#B3261E;color:#fff}
+.sc-big{font-size:56px;font-weight:900;font-family:var(--mono);color:var(--orange);margin:6px 0 12px}
+.st.guess td.gc{text-align:center;font-weight:700;font-family:inherit}
+.gc.ok{background:#2E9E55!important;color:#fff}
+.gc.near{background:#E0B23A!important;color:#1b1b1b}
+.gc.no{background:var(--row)}
+.reveal{display:flex;gap:12px;align-items:center;margin:10px 0}
+.reveal img{width:110px;height:80px;object-fit:cover;border-radius:8px;background:var(--row)}
+label{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--muted)}
+.suggest{z-index:40}
