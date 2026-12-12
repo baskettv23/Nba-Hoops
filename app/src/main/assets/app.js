@@ -389,6 +389,11 @@ async function viewPlayer(id) {
       body().innerHTML = '<h2>Avanzadas <small>calculadas por NBA Hoops</small></h2>' + (avg ? statTable(advancedFrom(avg)) : '<div class="empty">Sin datos.</div>') +
         '<p class="note">TS% = PTS / (2 × (FGA + 0.44 × FTA)) · eFG% = (FG + 0.5 × 3P) / FGA · 3PAr = 3PA/FGA · FTr = FTA/FGA · STK = STL + BLK · /36 = por 36 minutos.</p><div id="advlg"><div class="loading" style="padding:16px"><div class="spin"></div>Calculando PER y Win Shares con toda la liga…</div></div>';
       playerAdvancedHTML(id).then(h => { const el = document.getElementById('advlg'); if (el) el.innerHTML = h || ''; }).catch(() => { const el = document.getElementById('advlg'); if (el) el.innerHTML = ''; });
+      const offWrap = document.createElement('div'); offWrap.id = 'advnba';
+      offWrap.innerHTML = '<h2>Oficiales NBA.com <small>' + seasonLabel(currentSeason()) + '</small></h2><div class="loading" style="padding:16px"><div class="spin"></div>Conectando con NBA.com…</div>';
+      body().appendChild(offWrap);
+      playerOfficialHTML(name).then(h => { const el = document.getElementById('advnba'); if (el) el.innerHTML = '<h2>Oficiales NBA.com <small>' + seasonLabel(currentSeason()) + '</small></h2>' + h; })
+        .catch(e => { const el = document.getElementById('advnba'); if (el) el.innerHTML = '<h2>Oficiales NBA.com</h2><p class="note">NBA.com no respondió ahora mismo (' + esc(e.message) + '). Vuelve a abrir esta pestaña en un rato.</p>'; });
     },
     tiros: async (n) => {
       n = n || 5;
@@ -840,7 +845,7 @@ async function viewTeamFull(id, q) {
   const tab = q.tab || 'plantilla';
   $app.innerHTML = '<div class="th" style="--tc:#' + esc(t.color || '14213D') + '"><img src="' + esc(logo) + '" alt=""><div style="flex:1"><h1>' + esc(t.displayName || 'Equipo') + ' <button class="fav' + (isFavTeam(id) ? ' on' : '') + '" id="tfav" title="Equipo favorito" style="color:' + (isFavTeam(id) ? '#FFD23F' : 'rgba(255,255,255,.5)') + '">★</button></h1>' +
     (rec ? '<div>Récord: <b>' + esc(rec) + '</b>' + (t.standingSummary ? ' · ' + esc(t.standingSummary) : '') + '</div>' : '') + '</div></div>' +
-    '<div class="ctrls" style="margin-top:12px"><div class="seg" id="ttabs">' + [['plantilla', 'Plantilla'], ['stats', 'Estadísticas y líderes'], ['cal', 'Calendario'], ['les', 'Lesiones'], ['news', 'Noticias']].map(x => '<button data-t="' + x[0] + '"' + (x[0] === tab ? ' class="on"' : '') + '>' + x[1] + '</button>').join('') + '</div></div><div id="tbody"></div>';
+    '<div class="ctrls" style="margin-top:12px"><div class="seg" id="ttabs">' + [['plantilla', 'Plantilla'], ['stats', 'Estadísticas y líderes'], ['cal', 'Calendario'], ['quint', 'Quintetos'], ['les', 'Lesiones'], ['news', 'Noticias']].map(x => '<button data-t="' + x[0] + '"' + (x[0] === tab ? ' class="on"' : '') + '>' + x[1] + '</button>').join('') + '</div></div><div id="tbody"></div>';
   document.getElementById('tfav').onclick = e => { const on = toggleFavTeam({ id, abbr: t.abbreviation, name: t.displayName }); e.currentTarget.style.color = on ? '#FFD23F' : 'rgba(255,255,255,.5)'; };
   const body = () => document.getElementById('tbody');
   const tabs = {
@@ -887,6 +892,12 @@ async function viewTeamFull(id, q) {
             return '<tr><td class="l rk">' + (j + 1) + '</td><td class="l fix"><a href="#/juego/' + ev.id + '">' + esc(fmtDay(ev.date)) + '</a></td><td class="l">' + (me.homeAway === 'home' ? 'vs' : '@') + '</td><td class="l pl">' + (ol ? '<img src="' + esc(ol) + '" alt="" style="width:20px;height:20px;object-fit:contain;background:none">' : '') + '<a href="#/equipo/' + (op.team || {}).id + '">' + esc((op.team || {}).displayName || '') + '</a></td><td class="l">' + res + '</td><td class="l">' + recTxt + '</td></tr>';
           }).join('') + '</tbody></table></div><p class="note">G = ganado, P = perdido. Toca la fecha para ver el box score.</p>';
       } catch (e) { body().innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+    },
+    quint: async () => {
+      body().innerHTML = '<div class="loading"><div class="spin"></div>Conectando con NBA.com…</div>';
+      primeEspnNames();
+      try { body().innerHTML = await teamLineupsHTML(t.abbreviation); }
+      catch (e) { body().innerHTML = nbaErr(e); document.getElementById('nbar').onclick = () => tabs.quint(); }
     },
     news: async () => {
       body().innerHTML = '<div class="loading"><div class="spin"></div>Cargando noticias…</div>';
@@ -1270,7 +1281,7 @@ function bindSort(root, cb) { root.querySelectorAll('th.sortable').forEach(th =>
 async function viewAdvanced(q) {
   $app.innerHTML = '<h1>Estadísticas avanzadas <small style="font-weight:400;color:var(--muted)">' + seasonLabel(currentSeason()) + '</small></h1>' +
     '<div class="ctrls"><label>Mín. minutos/partido <select id="amp"><option>0</option><option>10</option><option selected>20</option><option>28</option></select></label><label>Mín. partidos <select id="ag"><option>1</option><option selected>10</option><option>20</option><option>40</option></select></label></div>' +
-    '<div id="advb"><div class="loading"><div class="spin"></div>Calculando PER, Win Shares y uso de toda la liga…</div></div>' +
+    '<p class="note" style="margin-top:-6px">¿Buscas los números oficiales? Mira <a href="#/oficial">Stats oficiales NBA.com</a> (NetRtg, PIE, clutch, quintetos).</p><div id="advb"><div class="loading"><div class="spin"></div>Calculando PER, Win Shares y uso de toda la liga…</div></div>' +
     '<p class="note"><b>PER</b>: eficiencia de Hollinger (promedio de la liga = 15). <b>USG%</b>: % de jugadas que usa en cancha. <b>AST%/TRB%/STL%</b>: % de asistencias, rebotes y robos mientras juega. <b>OWS/DWS/WS</b>: victorias aportadas en ofensiva, defensa y total; <b>WS/48</b>: por 48 min (promedio ≈ .100). Calculadas por NBA Hoops con datos de ESPN; WS, TRB% y STL% son estimados.</p>';
   let L;
   try { L = await loadLeague(); } catch (e) { const b = document.getElementById('advb'); if (b) b.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return; }
@@ -1564,6 +1575,153 @@ async function viewNews(q) {
   } catch (e) { const b = document.getElementById('nbody'); if (b) b.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
 
+
+/* ================= NBA.COM (stats oficiales) ================= */
+const NBA_STATS = 'https://stats.nba.com/stats/';
+const NBA_HEADERS = { 'Referer': 'https://www.nba.com/', 'Origin': 'https://www.nba.com', 'x-nba-stats-origin': 'stats', 'x-nba-stats-token': 'true' };
+const NBA_TEAM = { ATL: 1610612737, BOS: 1610612738, CLE: 1610612739, NO: 1610612740, CHI: 1610612741, DAL: 1610612742, DEN: 1610612743, GS: 1610612744, HOU: 1610612745, LAC: 1610612746,
+  LAL: 1610612747, MIA: 1610612748, MIL: 1610612749, MIN: 1610612750, BKN: 1610612751, NY: 1610612752, ORL: 1610612753, IND: 1610612754, PHI: 1610612755, PHX: 1610612756,
+  POR: 1610612757, SAC: 1610612758, SA: 1610612759, OKC: 1610612760, TOR: 1610612761, UTAH: 1610612762, MEM: 1610612763, WSH: 1610612764, DET: 1610612765, CHA: 1610612766 };
+const NBA_ABBR_TO_ESPN = { GSW: 'GS', NOP: 'NO', NYK: 'NY', SAS: 'SA', UTA: 'UTAH', WAS: 'WSH' };
+function getNBA(url, ttl) {
+  ttl = ttl || 30 * 60e3;
+  const key = 'nba:' + url;
+  const c = cache.get(key);
+  if (c && Date.now() - c.t < ttl) return c.p;
+  let p;
+  if (window.HoopsNative && window.HoopsNative.fetchH) {
+    p = new Promise((resolve, reject) => {
+      const id = 'n' + (++reqId); pending[id] = { resolve, reject };
+      window.HoopsNative.fetchH(id, url, JSON.stringify(NBA_HEADERS));
+      setTimeout(() => { if (pending[id]) { delete pending[id]; reject(new Error('NBA.com no respondió a tiempo')); } }, 40000);
+    });
+  } else {
+    p = fetch(url).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+  }
+  p.catch(() => cache.delete(key));
+  cache.set(key, { t: Date.now(), p });
+  return p;
+}
+function nbaParams(extra) {
+  const base = { College: '', Conference: '', Country: '', DateFrom: '', DateTo: '', Division: '', DraftPick: '', DraftYear: '', GameScope: '', GameSegment: '', Height: '', LastNGames: 0, LeagueID: '00',
+    Location: '', Month: 0, OpponentTeamID: 0, Outcome: '', PORound: 0, PaceAdjust: 'N', PerMode: 'PerGame', Period: 0, PlayerExperience: '', PlayerPosition: '', PlusMinus: 'N', Rank: 'N',
+    Season: seasonLabel(currentSeason()), SeasonSegment: '', SeasonType: 'Regular Season', ShotClockRange: '', StarterBench: '', TeamID: 0, TwoWay: 0, VsConference: '', VsDivision: '', Weight: '' };
+  const o = Object.assign(base, extra || {});
+  return Object.keys(o).map(k => k + '=' + encodeURIComponent(o[k])).join('&');
+}
+function nbaRows(d) {
+  const rs = (d.resultSets || [d.resultSet || {}])[0] || {};
+  const H = rs.headers || [];
+  return (rs.rowSet || []).map(r => { const o = {}; H.forEach((h, i) => o[h] = r[i]); return o; });
+}
+const pctKey = k => /_PCT$|^PIE$|_RATIO$/.test(k) && !/AST_RATIO/.test(k);
+const normName = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, '').replace(/(jr|sr|ii|iii|iv)$/, '');
+let espnByName = null;
+function espnIdFor(name) { return espnByName ? espnByName[normName(name)] : null; }
+function primeEspnNames() {
+  if (espnByName) return Promise.resolve();
+  return loadLeague().then(L => { espnByName = {}; L.players.forEach(p => espnByName[normName(p.name)] = p.id); }).catch(() => {});
+}
+const nbaLink = name => { const id = espnIdFor(name); return id ? '<a href="#/jugador/' + id + '">' + esc(name) + '</a>' : '<a href="#/buscar?q=' + encodeURIComponent(name) + '">' + esc(name) + '</a>'; };
+const nbaErr = (e, retry) => '<div class="err"><b>NBA.com no respondió.</b> A veces bloquea conexiones por un rato; prueba de nuevo en unos minutos o con otra red (Wi-Fi/datos).<br><small>' + esc(e && e.message || '') + '</small><br><br><button class="pri" id="nbar">Reintentar</button></div>';
+
+function nbaTable(rows, cols, sortK, lowKeys, nameCol) {
+  const fmt = (c, v) => { if (v == null || v === '' || !isFinite(+v)) return v == null ? '—' : esc(v); v = +v; if (pctKey(c.k) && Math.abs(v) <= 1.5) v *= 100; return v.toFixed(c.d == null ? 1 : c.d); };
+  const raw = (c, v) => { v = +v; if (pctKey(c.k) && Math.abs(v) <= 1.5) v *= 100; return v; };
+  const ext = {}; cols.forEach(c => { const v = rows.map(r => raw(c, r[c.k])).filter(isFinite); ext[c.k] = v.length ? [Math.max(...v), Math.min(...v)] : [null, null]; });
+  return '<div class="tw"><table class="st"><thead><tr><th class="l">Rk</th><th class="l fix">' + (nameCol || 'Jugador') + '</th><th class="l">Tm</th>' +
+    cols.map(c => '<th class="sortable' + (c.k === sortK ? ' sorted' : '') + '" data-k="' + c.k + '" tabindex="0">' + c.h + '</th>').join('') + '</tr></thead><tbody>' +
+    rows.map((r, i) => '<tr><td class="l rk">' + (i + 1) + '</td><td class="l fix">' + (r.GROUP_NAME ? '<div class="lu">' + r.GROUP_NAME.split(' - ').map(esc).join('<br>') + '</div>' : nbaLink(r.PLAYER_NAME)) + '</td><td class="l">' + esc(NBA_ABBR_TO_ESPN[r.TEAM_ABBREVIATION] || r.TEAM_ABBREVIATION || '') + '</td>' +
+      cols.map(c => { const v = raw(c, r[c.k]); const [mx, mn] = ext[c.k]; const good = !c.noHl && isFinite(v) && (lowKeys.includes(c.k) ? v === mn : v === mx); return '<td' + (good ? ' class="best"' : '') + '>' + fmt(c, r[c.k]) + '</td>'; }).join('') + '</tr>').join('') + '</tbody></table></div>';
+}
+function sortRows(rows, k, low) { return rows.slice().sort((a, b) => { const x = +a[k], y = +b[k]; return low ? (isFinite(x) ? x : 1e9) - (isFinite(y) ? y : 1e9) : (isFinite(y) ? y : -1e9) - (isFinite(x) ? x : -1e9); }); }
+
+const OFF_COLS = [{ h: 'G', k: 'GP', d: 0, noHl: 1 }, { h: 'MP', k: 'MIN', noHl: 1 }, { h: 'ORtg', k: 'OFF_RATING' }, { h: 'DRtg', k: 'DEF_RATING' }, { h: 'NetRtg', k: 'NET_RATING' }, { h: 'PIE', k: 'PIE' },
+  { h: 'USG%', k: 'USG_PCT' }, { h: 'TS%', k: 'TS_PCT' }, { h: 'eFG%', k: 'EFG_PCT' }, { h: 'AST%', k: 'AST_PCT' }, { h: 'AST/TO', k: 'AST_TO', d: 2 }, { h: 'OREB%', k: 'OREB_PCT' }, { h: 'DREB%', k: 'DREB_PCT' }, { h: 'REB%', k: 'REB_PCT' }, { h: 'TOV%', k: 'TM_TOV_PCT' }, { h: 'Ritmo', k: 'PACE', noHl: 1 }];
+const CLUTCH_COLS = [{ h: 'G', k: 'GP', d: 0, noHl: 1 }, { h: 'W', k: 'W', d: 0 }, { h: 'L', k: 'L', d: 0, noHl: 1 }, { h: 'MP', k: 'MIN', noHl: 1 }, { h: 'PTS', k: 'PTS' }, { h: 'FG', k: 'FGM' }, { h: 'FGA', k: 'FGA', noHl: 1 }, { h: 'FG%', k: 'FG_PCT' },
+  { h: '3P', k: 'FG3M' }, { h: '3P%', k: 'FG3_PCT' }, { h: 'FT', k: 'FTM' }, { h: 'FT%', k: 'FT_PCT' }, { h: 'TRB', k: 'REB' }, { h: 'AST', k: 'AST' }, { h: 'TOV', k: 'TOV' }, { h: 'STL', k: 'STL' }, { h: 'BLK', k: 'BLK' }, { h: '+/-', k: 'PLUS_MINUS' }];
+const LINEUP_COLS = [{ h: 'G', k: 'GP', d: 0, noHl: 1 }, { h: 'MIN', k: 'MIN', d: 0 }, { h: 'ORtg', k: 'OFF_RATING' }, { h: 'DRtg', k: 'DEF_RATING' }, { h: 'NetRtg', k: 'NET_RATING' }, { h: 'Ritmo', k: 'PACE', noHl: 1 }, { h: 'TS%', k: 'TS_PCT' }, { h: 'eFG%', k: 'EFG_PCT' }, { h: 'AST%', k: 'AST_PCT' }, { h: 'REB%', k: 'REB_PCT' }, { h: 'TOV%', k: 'TM_TOV_PCT' }];
+const LOW = ['DEF_RATING', 'TM_TOV_PCT', 'TOV'];
+
+async function viewOfficial(q) {
+  const tab = q.tab || 'adv';
+  $app.innerHTML = '<h1>Stats oficiales NBA.com <small style="font-weight:400;color:var(--muted)">' + seasonLabel(currentSeason()) + '</small></h1>' +
+    '<div class="ctrls"><div class="seg" id="otabs">' + [['adv', 'Avanzadas oficiales'], ['clutch', 'Clutch'], ['lineups', 'Mejores quintetos']].map(x => '<button data-t="' + x[0] + '"' + (x[0] === tab ? ' class="on"' : '') + '>' + x[1] + '</button>').join('') + '</div></div>' +
+    '<div class="ctrls" id="ofl"></div><div id="obody"></div>';
+  document.querySelectorAll('#otabs button').forEach(b => b.onclick = () => { location.hash = '#/oficial?tab=' + b.dataset.t; });
+  const body = document.getElementById('obody'), fl = document.getElementById('ofl');
+  body.innerHTML = '<div class="loading"><div class="spin"></div>Conectando con NBA.com…</div>';
+  primeEspnNames();
+  let url, cols, sortK, notes, filt;
+  if (tab === 'adv') {
+    url = NBA_STATS + 'leaguedashplayerstats?' + nbaParams({ MeasureType: 'Advanced' });
+    cols = OFF_COLS; sortK = 'PIE';
+    fl.innerHTML = '<label>Mín. minutos <select id="omp"><option>0</option><option>10</option><option selected>20</option><option>28</option></select></label><label>Mín. partidos <select id="og"><option>1</option><option selected>10</option><option>20</option></select></label>';
+    filt = r => +r.MIN >= +document.getElementById('omp').value && +r.GP >= +document.getElementById('og').value;
+    notes = '<b>ORtg/DRtg</b>: puntos que su equipo anota/permite por 100 posesiones con él en cancha; <b>NetRtg</b>: la diferencia. <b>PIE</b>: impacto del jugador (% de lo que pasa en el juego que le corresponde). Fuente: NBA.com (oficial).';
+  } else if (tab === 'clutch') {
+    url = NBA_STATS + 'leaguedashplayerclutch?' + nbaParams({ MeasureType: 'Base', AheadBehind: 'Ahead or Behind', ClutchTime: 'Last 5 Minutes', PointDiff: 5 });
+    cols = CLUTCH_COLS; sortK = 'PTS';
+    fl.innerHTML = '<label>Mín. partidos clutch <select id="og"><option>1</option><option selected>5</option><option>10</option></select></label>';
+    filt = r => +r.GP >= +document.getElementById('og').value;
+    notes = '<b>Clutch</b> = últimos 5 minutos del 4º cuarto o tiempo extra con el marcador a 5 puntos o menos. Promedios por partido solo en ese tramo. Fuente: NBA.com (oficial).';
+  } else {
+    url = NBA_STATS + 'leaguedashlineups?' + nbaParams({ MeasureType: 'Advanced', GroupQuantity: 5, PerMode: 'Totals' });
+    cols = LINEUP_COLS; sortK = 'NET_RATING';
+    fl.innerHTML = '<label>Mín. minutos juntos <select id="omp"><option>50</option><option selected>100</option><option>200</option><option>300</option></select></label>';
+    filt = r => +r.MIN >= +document.getElementById('omp').value;
+    notes = 'Quintetos de 5 jugadores que han jugado juntos. <b>NetRtg</b> = diferencia de puntos por 100 posesiones con esos 5 en cancha. Fuente: NBA.com (oficial).';
+  }
+  let rows;
+  const load = async () => {
+    body.innerHTML = '<div class="loading"><div class="spin"></div>Conectando con NBA.com…</div>';
+    try { rows = nbaRows(await getNBA(url)); }
+    catch (e) { if (!document.getElementById('obody')) return; body.innerHTML = nbaErr(e); document.getElementById('nbar').onclick = load; return; }
+    await Promise.race([primeEspnNames(), new Promise(r => setTimeout(r, 2500))]);
+    render();
+  };
+  const render = () => {
+    if (!rows || !document.getElementById('obody')) return;
+    const list = sortRows(rows.filter(filt), sortK, LOW.includes(sortK));
+    body.innerHTML = '<p class="sub">' + list.length + (tab === 'lineups' ? ' quintetos' : ' jugadores') + '</p>' + (list.length ? nbaTable(list.slice(0, 250), cols, sortK, LOW, tab === 'lineups' ? 'Quinteto' : null) : '<div class="empty">Sin datos con estos filtros.</div>') + '<p class="note">' + notes + '</p>';
+    bindSort(body, k => { sortK = k; render(); });
+  };
+  fl.querySelectorAll('select').forEach(s => s.onchange = render);
+  load();
+}
+
+async function teamLineupsHTML(abbr) {
+  const tid = NBA_TEAM[abbr];
+  if (!tid) return '<div class="empty">Equipo no encontrado en NBA.com.</div>';
+  const rows = nbaRows(await getNBA(NBA_STATS + 'leaguedashlineups?' + nbaParams({ MeasureType: 'Advanced', GroupQuantity: 5, PerMode: 'Totals', TeamID: tid })));
+  if (!rows.length) return '<div class="empty">Todavía no hay datos de quintetos.</div>';
+  const top = sortRows(rows, 'MIN').slice(0, 15);
+  const best = sortRows(rows.filter(r => +r.MIN >= 40), 'NET_RATING').slice(0, 5);
+  return '<h2>Más usados <small>los 15 con más minutos juntos</small></h2>' + nbaTable(top, LINEUP_COLS, 'MIN', LOW, 'Quinteto') +
+    (best.length ? '<h2>Mejores por NetRtg <small>mín. 40 minutos juntos</small></h2>' + nbaTable(best, LINEUP_COLS, 'NET_RATING', LOW, 'Quinteto') : '') +
+    '<p class="note">ORtg/DRtg/NetRtg = puntos anotados, permitidos y diferencia por 100 posesiones con esos 5 en cancha. Fuente: NBA.com (oficial).</p>';
+}
+
+async function playerOfficialHTML(name) {
+  const [adv, cl] = await Promise.all([
+    getNBA(NBA_STATS + 'leaguedashplayerstats?' + nbaParams({ MeasureType: 'Advanced' })).then(nbaRows),
+    getNBA(NBA_STATS + 'leaguedashplayerclutch?' + nbaParams({ MeasureType: 'Base', AheadBehind: 'Ahead or Behind', ClutchTime: 'Last 5 Minutes', PointDiff: 5 })).then(nbaRows).catch(() => [])
+  ]);
+  const n = normName(name);
+  const a = adv.find(r => normName(r.PLAYER_NAME) === n);
+  if (!a) return '<div class="empty">NBA.com no tiene datos oficiales de este jugador esta temporada.</div>';
+  const c = cl.find(r => normName(r.PLAYER_NAME) === n);
+  const pc = v => isFinite(+v) ? (Math.abs(+v) <= 1.5 ? (+v * 100) : +v).toFixed(1) : '—';
+  const f1 = v => isFinite(+v) ? (+v).toFixed(1) : '—';
+  const qual = adv.filter(r => +r.GP >= 10 && +r.MIN >= 15);
+  const rk = (k, low) => { const s = sortRows(qual, k, low); const i = s.findIndex(r => r === a); return i >= 0 ? ' <small style="color:var(--muted)">· ' + (i + 1) + 'º</small>' : ''; };
+  const chip = (lab, v, k, low) => '<div class="chip"><b>' + v + '</b>' + lab + (k ? rk(k, low) : '') + '</div>';
+  return '<div class="chips">' + chip('NetRtg', f1(a.NET_RATING), 'NET_RATING') + chip('ORtg', f1(a.OFF_RATING), 'OFF_RATING') + chip('DRtg', f1(a.DEF_RATING), 'DEF_RATING', true) +
+    chip('PIE', pc(a.PIE), 'PIE') + chip('USG%', pc(a.USG_PCT), 'USG_PCT') + chip('TS%', pc(a.TS_PCT), 'TS_PCT') + chip('AST%', pc(a.AST_PCT), 'AST_PCT') + chip('REB%', pc(a.REB_PCT), 'REB_PCT') + '</div>' +
+    (c ? '<h2>Clutch <small>últimos 5 min, juego a 5 pts o menos</small></h2><div class="chips">' + chip('partidos (' + c.W + '-' + c.L + ')', c.GP) + chip('PTS', f1(c.PTS)) + chip('FG%', pc(c.FG_PCT)) + chip('3P%', pc(c.FG3_PCT)) + chip('FT%', pc(c.FT_PCT)) + chip('+/-', f1(c.PLUS_MINUS)) + '</div>' : '') +
+    '<p class="note">Fuente: NBA.com (oficial). El número º es su lugar entre jugadores con 10+ partidos y 15+ minutos.</p>';
+}
+
 /* ---------- ACTUALIZACIÓN ---------- */
 const REPO_API = 'https://api.github.com/repos/baskettv23/Nba-Hoops/releases/latest';
 const Upd = (function () {
@@ -1641,6 +1799,7 @@ function route() {
   switch (r) {
     case 'hoy': return viewToday(q);
     case 'avanzadas': return viewAdvanced(q);
+    case 'oficial': return viewOfficial(q);
     case 'liga': return viewLeagueTeams();
     case 'buscador': return viewFinder(q);
     case 'juegos': return viewGames(q);

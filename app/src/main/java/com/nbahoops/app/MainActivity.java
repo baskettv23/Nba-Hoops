@@ -224,6 +224,38 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** GET con cabeceras extra (NBA.com exige Referer/Origin de nba.com). */
+        @JavascriptInterface
+        public void fetchH(final String id, final String url, final String headersJson) {
+            pool.execute(() -> {
+                HttpURLConnection c = null;
+                try {
+                    c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(25000);
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
+                    c.setRequestProperty("Accept", "application/json, text/plain, */*");
+                    c.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
+                    try {
+                        JSONObject h = new JSONObject(headersJson == null ? "{}" : headersJson);
+                        java.util.Iterator<String> it = h.keys();
+                        while (it.hasNext()) { String k = it.next(); c.setRequestProperty(k, h.getString(k)); }
+                    } catch (Exception ignored) {}
+                    int code = c.getResponseCode();
+                    InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    if (in != null) {
+                        byte[] buf = new byte[16384]; int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        in.close();
+                    }
+                    deliver(id, code < 400, code < 400 ? out.toString("UTF-8") : ("HTTP " + code));
+                } catch (Exception e) {
+                    deliver(id, false, String.valueOf(e.getMessage()));
+                } finally { if (c != null) c.disconnect(); }
+            });
+        }
+
         @JavascriptInterface
         public void fetchB64(final String id, final String url) {
             pool.execute(() -> {
